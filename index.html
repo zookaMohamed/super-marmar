@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Super Marmar: Rainbow Rescue</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #f8e6f4;
+    font-family: 'Comic Sans MS', 'Trebuchet MS', system-ui, sans-serif;
+    overflow: hidden;
+  }
+  #wrap {
+    display: flex; align-items: center; justify-content: center;
+    height: 100%; flex-direction: column; gap: 10px;
+    background: radial-gradient(circle at 50% 30%, #fff0fb 0%, #f5d9ee 60%, #e9c6e6 100%);
+  }
+  #game {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 6px solid #ff9ed6;
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(200, 100, 180, 0.4);
+    background: #bfe3ff;
+    max-width: 96vw;
+    max-height: 86vh;
+  }
+  #hint {
+    color: #c0568f; font-size: 14px; letter-spacing: 0.3px;
+  }
+  #hint b { color: #a23a78; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="800" height="480"></canvas>
+  <div id="hint">Move: <b>&larr; &rarr;</b> &nbsp;•&nbsp; Jump: <b>Space</b> or <b>&uarr;</b> &nbsp;•&nbsp; Music on/off: <b>M</b></div>
+</div>
+<script>
+"use strict";
+// ============================================================
+//  Super Marmar: Rainbow Rescue
+//  A gentle pixel-art platformer (single file, no dependencies)
+// ============================================================
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const VIEW_W = 800, VIEW_H = 480;
+const TILE = 40;
+const ROWS = 12;            // 12 * 40 = 480
+const GROUND_TOP = 10;      // top row of the 2-row-thick ground
+
+// ---------- physics ----------
+const GRAVITY = 0.7;
+const MOVE_SPEED = 4.5;
+const JUMP_VEL = -13.5;
+const MAX_FALL = 16;
+const STOMP_BOUNCE = -11;
+
+// ============================================================
+//  PIXEL SPRITES  (palette + char grids; '.' = transparent)
+// ============================================================
+const PAL = {
+  k: '#2e2730', // outline
+  w: '#ffffff', // white
+  c: '#e7ecf5', // shadow white
+  b: '#46a6ff', // blue eyes
+  p: '#ffb3d4', // light pink (cheeks)
+  P: '#ff5fa6', // hot pink (bow/dress)
+  y: '#ffce3d', // yellow (nose / star)
+  d: '#4a444c', // kuromi hood dark
+  g: '#e87fb3', // kuromi pink
+};
+
+// Marmar (player) — white pup with long ears, blue eyes, pink cheeks. 16x16
+const SPR_MARMAR = [
+  "......kk........",
+  ".....kwwk.......",
+  "kkk..kwwk...kkk.",
+  "kwwkkkwwkkkkkwwk",
+  "kwwwwwwwwwwwwwwk",
+  ".kwwwwwwwwwwwwk.",
+  ".kwbbwwwwwwbbwk.",
+  ".kwbbwwwwwwbbwk.",
+  ".kpwwwwwwwwwwpk.",
+  ".kwwwwwkkwwwwwk.",
+  "..kwwwwwwwwwwk..",
+  "..kwwwwwwwwwwk..",
+  "...kwwwwwwwwk...",
+  "...kwwk..kwwk...",
+  "...kkk....kkk...",
+  "................",
+];
+
+// Kuromi (enemy) — black jester hood with pointy ears, white angry face. 16x16
+const SPR_KUROMI = [
+  "...k........k...",
+  "..kdk......kdk..",
+  "..kdk......kdk..",
+  ".kddk......kddk.",
+  ".kddkkkkkkkddk..",
+  ".kdddddddddddk..",
+  ".kddwwwwwwwwddk.",
+  ".kdwwwwwwwwwwdk.",
+  ".kdwkwwwwwwkwdk.",
+  ".kdwwwwwwwwwwdk.",
+  ".kdwwwwggwwwwdk.",
+  ".kddwwwwwwwwddk.",
+  "..kdddwwwwdddk..",
+  "..kddk....kddk..",
+  "...kk......kk...",
+  "................",
+];
+
+// Hello Kitty (goal/princess) — white cat, pink bow, pink dress. 16x16
+const SPR_KITTY = [
+  "...kkkkkk.......",
+  "..kwwwwwwk.kPPk.",
+  ".kwwwwwwwwkPPPPk",
+  ".kwwwwwwwwwkPPk.",
+  "kwwwwwwwwwwwk...",
+  "kwkwwwwwwkwwk...",
+  "kwkwwwywwkwwk...",
+  "kwwwwwwwwwwwk...",
+  ".kwwwwwwwwwk....",
+  "..kwwwwwwwk.....",
+  "..kPPPPPPk......",
+  ".kPPPPPPPPk.....",
+  ".kPPPPPPPPk.....",
+  ".kwk....kwk.....",
+  ".kkk....kkk.....",
+  "................",
+];
+
+// Heart 8x8
+const SPR_HEART = [
+  ".pp..pp.",
+  "pPPppPPp",
+  "pPPPPPPp",
+  "pPPPPPPp",
+  ".pPPPPp.",
+  "..pPPp..",
+  "...pp...",
+  "........",
+];
+
+// Star 7x7
+const SPR_STAR = [
+  "...y...",
+  "..yyy..",
+  "yyyyyyy",
+  ".yyyyy.",
+  ".yy.yy.",
+  "yy...yy",
+  ".......",
+];
+
+function drawSprite(spr, px, py, ps, flip) {
+  for (let r = 0; r < spr.length; r++) {
+    const row = spr[r];
+    for (let c = 0; c < row.length; c++) {
+      const ch = row[c];
+      if (ch === '.' || ch === ' ') continue;
+      const color = PAL[ch];
+      if (!color) continue;
+      const dc = flip ? (row.length - 1 - c) : c;
+      ctx.fillStyle = color;
+      ctx.fillRect((px + dc * ps) | 0, (py + r * ps) | 0, Math.ceil(ps), Math.ceil(ps));
+    }
+  }
+}
+
+// ============================================================
+//  LEVEL DEFINITIONS
+//  gaps:[startCol,len]  platforms:[col,row,len]
+//  hearts/stars:[col,row]  enemies:[col,surfaceRow,patrolTiles]
+//  movers:[col,row,len,axis('x'|'y'),rangeTiles,speed]
+//  start/goal:[col,surfaceRow]
+// ============================================================
+const LEVELS = [
+  { // 1 — Pastel Meadow
+    name: "1. Pastel Meadow",
+    theme: { top:"#bfe9ff", bot:"#eafaff", hill:"#bfe9a8", hill2:"#a6dd8c", cloud:"#ffffff" },
+    width: 72,
+    gaps: [[9,3],[34,3]],
+    platforms: [[14,7,3],[20,5,3],[40,6,3],[48,7,4],[56,5,3]],
+    hearts: [[5,9],[15,6],[21,4],[26,9],[41,5],[50,6],[57,4],[63,9]],
+    stars: [[42,3],[68,8]],
+    enemies: [[24,10,2],[45,10,3],[62,10,2]],
+    movers: [],
+    start: [2,10], goal: [69,10],
+  },
+  { // 2 — Candy Land
+    name: "2. Candy Land",
+    theme: { top:"#ffd6ef", bot:"#fff0f8", hill:"#ffc1e3", hill2:"#ff9ed1", cloud:"#fff7fc" },
+    width: 88,
+    gaps: [[11,3],[27,3],[47,3],[66,3]],
+    platforms: [[16,6,3],[22,8,2],[33,7,3],[39,5,3],[52,7,3],[58,6,3],[71,7,3],[77,5,3]],
+    hearts: [[6,9],[17,5],[23,7],[34,6],[40,4],[53,6],[59,5],[72,6],[78,4],[84,9]],
+    stars: [[40,3],[59,4],[78,3]],
+    enemies: [[19,10,3],[36,10,2],[56,10,3],[74,10,2]],
+    movers: [],
+    start: [2,10], goal: [85,10],
+  },
+  { // 3 — Cloud Sky
+    name: "3. Cloud Sky",
+    theme: { top:"#a9d4ff", bot:"#e8f4ff", hill:"#cfe6ff", hill2:"#b6d8ff", cloud:"#ffffff" },
+    width: 96,
+    gaps: [[13,3],[28,3],[43,3],[59,3],[75,3]],
+    platforms: [[10,6,3],[20,5,3],[34,7,3],[38,4,3],[50,6,3],[66,5,3],[80,7,3],[86,5,3]],
+    hearts: [[6,9],[11,5],[21,4],[35,6],[39,3],[51,5],[60,9],[67,4],[81,6],[90,9]],
+    stars: [[39,2],[67,3],[87,4]],
+    enemies: [[18,10,3],[36,10,2],[52,10,3],[70,10,3],[83,10,2]],
+    movers: [],
+    start: [2,10], goal: [93,10],
+  },
+  { // 4 — Starry Night
+    name: "4. Starry Night",
+    theme: { top:"#3b2d6b", bot:"#6b5aa3", hill:"#4a3c80", hill2:"#5d4d96", cloud:"#cdbff2" },
+    width: 102,
+    gaps: [[13,4],[31,3],[51,4],[71,3],[88,3]],
+    platforms: [[8,6,3],[22,5,3],[40,7,3],[44,5,3],[60,6,3],[80,7,3],[86,5,3],[94,6,3]],
+    hearts: [[6,9],[9,5],[23,4],[41,6],[45,4],[61,5],[81,6],[87,4],[95,5],[99,9]],
+    stars: [[45,3],[61,4],[95,4]],
+    enemies: [[24,10,3],[42,10,2],[63,10,3],[82,10,3],[96,10,2]],
+    movers: [[14,8,3,'x',4,1.2],[62,7,3,'y',3,1.0]],
+    start: [2,10], goal: [99,10],
+  },
+  { // 5 — Rainbow Castle
+    name: "5. Rainbow Castle",
+    theme: { top:"#ffd9f0", bot:"#d7f0ff", hill:"#ffb3e0", hill2:"#b8e6ff", cloud:"#ffffff", rainbow:true },
+    width: 114,
+    gaps: [[15,3],[31,4],[48,3],[66,4],[83,3],[98,3]],
+    platforms: [[10,6,3],[22,7,3],[26,5,3],[40,6,3],[56,7,3],[60,5,3],[74,6,3],[90,7,3],[94,5,3],[104,6,3]],
+    hearts: [[6,9],[11,5],[27,4],[41,5],[57,6],[61,4],[75,5],[91,6],[95,4],[105,5],[110,9]],
+    stars: [[27,3],[61,3],[95,3]],
+    enemies: [[20,10,3],[38,10,2],[54,10,3],[72,10,3],[88,10,3],[101,10,2]],
+    movers: [[16,8,3,'x',5,1.3],[67,7,3,'y',3,1.1]],
+    start: [2,10], goal: [111,10],
+  },
+];
+
+// ============================================================
+//  LEVEL BUILDER
+// ============================================================
+function buildLevel(def) {
+  const cols = def.width;
+  const solid = [];
+  for (let r = 0; r < ROWS; r++) solid.push(new Array(cols).fill(false));
+
+  // ground: bottom 2 rows solid except gaps
+  const isGap = new Array(cols).fill(false);
+  def.gaps.forEach(([s, len]) => { for (let i = 0; i < len; i++) if (s+i < cols) isGap[s+i] = true; });
+  for (let c = 0; c < cols; c++) {
+    if (!isGap[c]) { solid[GROUND_TOP][c] = true; solid[GROUND_TOP+1][c] = true; }
+  }
+  // platforms
+  def.platforms.forEach(([c, r, len]) => { for (let i = 0; i < len; i++) if (c+i<cols && r>=0 && r<ROWS) solid[r][c+i] = true; });
+
+  const hearts = def.hearts.map(([c,r]) => ({ x: c*TILE + TILE/2, y: r*TILE + TILE/2, got:false, bob: Math.random()*6 }));
+  const stars  = def.stars.map(([c,r])  => ({ x: c*TILE + TILE/2, y: r*TILE + TILE/2, got:false, bob: Math.random()*6 }));
+  const enemies = def.enemies.map(([c,r,range]) => {
+    const baseX = c*TILE;
+    return { x: baseX, y: r*TILE - 30, w: 28, h: 30, vx: 1.3, alive:true,
+             min: baseX - range*TILE, max: baseX + range*TILE, pop:0 };
+  });
+  const movers = (def.movers||[]).map(([c,r,len,axis,range,speed]) => ({
+    x: c*TILE, y: r*TILE, w: len*TILE, h: 14, axis, speed,
+    homeX: c*TILE, homeY: r*TILE, range: range*TILE, t: Math.random()*Math.PI*2,
+  }));
+
+  return {
+    def, cols, solid, hearts, stars, enemies, movers,
+    pixWidth: cols*TILE,
+    start: { x: def.start[0]*TILE, y: def.start[1]*TILE - 34 },
+    goal:  { x: def.goal[0]*TILE,  y: def.goal[1]*TILE - 48, w: 48, h: 48 },
+  };
+}
+
+function solidAt(level, col, row) {
+  if (row < 0 || row >= ROWS || col < 0 || col >= level.cols) return false;
+  return level.solid[row][col];
+}
+
+// ============================================================
+//  AUDIO  (Web Audio API — chiptune loop + SFX)
+// ============================================================
+let actx = null, musicOn = true, musicTimer = null, melodyStep = 0;
+const MELODY = [
+  523,0,659,0, 784,659,523,0,  587,0,698,0, 880,784,659,0,
+  523,0,659,0, 784,659,1047,0, 988,880,784,659, 587,659,523,0
+];
+const BASS = [131,0,0,0, 165,0,0,0, 147,0,0,0, 196,0,0,0,
+              131,0,0,0, 165,0,0,0, 175,0,0,0, 196,0,0,0];
+
+function initAudio() {
+  if (actx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (AC) actx = new AC();
+}
+function tone(freq, dur, type='square', vol=0.12, when=0) {
+  if (!actx || freq<=0) return;
+  const t = actx.currentTime + when;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  o.connect(g); g.connect(actx.destination);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function musicLoop() {
+  if (!actx) return;
+  if (musicOn) {
+    const m = MELODY[melodyStep % MELODY.length];
+    const b = BASS[melodyStep % BASS.length];
+    if (m) tone(m, 0.16, 'square', 0.06);
+    if (b) tone(b, 0.22, 'triangle', 0.10);
+  }
+  melodyStep++;
+  musicTimer = setTimeout(musicLoop, 165);
+}
+function startMusic() { if (!musicTimer) musicLoop(); }
+
+// SFX
+const sfx = {
+  jump(){ tone(520,0.10,'square',0.10); tone(780,0.10,'square',0.08,0.05); },
+  heart(){ tone(880,0.08,'square',0.10); tone(1175,0.10,'square',0.09,0.06); },
+  star(){ [784,988,1175,1568].forEach((f,i)=>tone(f,0.10,'square',0.10,i*0.06)); },
+  hit(){ tone(220,0.18,'sawtooth',0.12); tone(160,0.22,'sawtooth',0.10,0.04); },
+  stomp(){ tone(300,0.08,'square',0.12); tone(150,0.14,'square',0.10,0.05); },
+  win(){ [523,659,784,1047,784,1047,1319].forEach((f,i)=>tone(f,0.16,'square',0.12,i*0.13)); },
+};
+
+// ============================================================
+//  GAME STATE
+// ============================================================
+let state = 'start';           // start | playing | levelcomplete | win
+let levelIndex = 0;
+let level = null;
+let bannerTimer = 0;
+let totalScore = 0, totalStars = 0;
+
+const player = {
+  x:0, y:0, w:24, h:32, vx:0, vy:0, facing:1, onGround:false,
+  hearts:3, score:0, stars:0, invuln:0, walkAnim:0,
+  checkpoint:{x:0,y:0},
+};
+
+function loadLevel(i) {
+  level = buildLevel(LEVELS[i]);
+  player.x = level.start.x; player.y = level.start.y;
+  player.vx = 0; player.vy = 0; player.onGround = false;
+  player.hearts = 3; player.score = 0; player.stars = 0; player.invuln = 60;
+  player.checkpoint = { x: level.start.x, y: level.start.y };
+  bannerTimer = 130;
+}
+
+// ============================================================
+//  INPUT
+// ============================================================
+const keys = {};
+const JUMP_KEYS = ['Space','ArrowUp','KeyW'];
+const LEFT_KEYS = ['ArrowLeft','KeyA'];
+const RIGHT_KEYS = ['ArrowRight','KeyD'];
+
+window.addEventListener('keydown', (e) => {
+  if ([...JUMP_KEYS, ...LEFT_KEYS, ...RIGHT_KEYS].includes(e.code)) e.preventDefault();
+  keys[e.code] = true;
+
+  if (e.code === 'KeyM') { musicOn = !musicOn; }
+
+  if (state === 'start' && (e.code === 'Enter' || JUMP_KEYS.includes(e.code))) {
+    beginGame();
+  } else if (state === 'levelcomplete' && (e.code === 'Enter' || JUMP_KEYS.includes(e.code))) {
+    levelIndex++;
+    if (levelIndex >= LEVELS.length) { state = 'win'; sfx.win(); }
+    else { loadLevel(levelIndex); state = 'playing'; }
+  } else if (state === 'win' && e.code === 'Enter') {
+    levelIndex = 0; totalScore = 0; totalStars = 0; loadLevel(0); state = 'playing';
+  }
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+canvas.addEventListener('mousedown', () => {
+  initAudio(); startMusic();
+  if (state === 'start') beginGame();
+});
+
+function beginGame() {
+  initAudio(); startMusic();
+  levelIndex = 0; totalScore = 0; totalStars = 0;
+  loadLevel(0);
+  state = 'playing';
+}
+
+function leftDown(){ return LEFT_KEYS.some(k=>keys[k]); }
+function rightDown(){ return RIGHT_KEYS.some(k=>keys[k]); }
+function jumpDown(){ return JUMP_KEYS.some(k=>keys[k]); }
+
+// ============================================================
+//  PHYSICS & COLLISION
+// ============================================================
+function resolveAxis(p, axis) {
+  const left = Math.floor(p.x / TILE);
+  const right = Math.floor((p.x + p.w - 1) / TILE);
+  const top = Math.floor(p.y / TILE);
+  const bottom = Math.floor((p.y + p.h - 1) / TILE);
+  for (let r = top; r <= bottom; r++) {
+    for (let c = left; c <= right; c++) {
+      if (!solidAt(level, c, r)) continue;
+      const tx = c*TILE, ty = r*TILE;
+      // overlapping?
+      if (p.x < tx+TILE && p.x+p.w > tx && p.y < ty+TILE && p.y+p.h > ty) {
+        if (axis === 'x') {
+          if (p.vx > 0) p.x = tx - p.w;
+          else if (p.vx < 0) p.x = tx + TILE;
+          p.vx = 0;
+        } else {
+          if (p.vy > 0) { p.y = ty - p.h; p.onGround = true; }
+          else if (p.vy < 0) p.y = ty + TILE;
+          p.vy = 0;
+        }
+      }
+    }
+  }
+}
+
+function updateMovers() {
+  level.movers.forEach(m => {
+    const prevX = m.x, prevY = m.y;
+    m.t += 0.02 * m.speed;
+    if (m.axis === 'x') m.x = m.homeX + Math.sin(m.t) * m.range;
+    else m.y = m.homeY + Math.sin(m.t) * m.range;
+    m.dx = m.x - prevX; m.dy = m.y - prevY;
+  });
+}
+
+function collideMovers(p) {
+  for (const m of level.movers) {
+    const within = p.x + p.w > m.x && p.x < m.x + m.w;
+    const feet = p.y + p.h;
+    if (within && p.vy >= 0 && feet >= m.y && feet <= m.y + m.h + 12) {
+      p.y = m.y - p.h;
+      p.vy = 0; p.onGround = true;
+      p.x += m.dx || 0;
+    }
+  }
+}
+
+function update() {
+  // horizontal intent
+  if (leftDown() && !rightDown()) { player.vx = -MOVE_SPEED; player.facing = -1; }
+  else if (rightDown() && !leftDown()) { player.vx = MOVE_SPEED; player.facing = 1; }
+  else player.vx = 0;
+
+  if (player.vx !== 0 && player.onGround) player.walkAnim += 0.3; else player.walkAnim = 0;
+
+  // jump
+  if (jumpDown() && player.onGround) {
+    player.vy = JUMP_VEL; player.onGround = false; sfx.jump();
+  }
+
+  // move X
+  player.x += player.vx;
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > level.pixWidth) player.x = level.pixWidth - player.w;
+  resolveAxis(player, 'x');
+
+  // move Y
+  player.vy += GRAVITY;
+  if (player.vy > MAX_FALL) player.vy = MAX_FALL;
+  player.y += player.vy;
+  player.onGround = false;
+  resolveAxis(player, 'y');
+  collideMovers(player);
+
+  if (player.invuln > 0) player.invuln--;
+
+  // checkpoint update: safe forward ground spot, no enemy nearby
+  if (player.onGround && player.invuln === 0 && player.x > player.checkpoint.x + 8) {
+    const near = level.enemies.some(e => e.alive && Math.abs(e.x - player.x) < 140);
+    if (!near) player.checkpoint = { x: player.x, y: player.y - 4 };
+  }
+
+  // fell in a gap
+  if (player.y > VIEW_H + 40) hurt();
+
+  // enemies
+  level.enemies.forEach(e => {
+    if (!e.alive) { if (e.pop > 0) e.pop--; return; }
+    e.x += e.vx;
+    if (e.x < e.min) { e.x = e.min; e.vx = Math.abs(e.vx); }
+    if (e.x > e.max) { e.x = e.max; e.vx = -Math.abs(e.vx); }
+    // collision with player
+    if (player.x + player.w > e.x+3 && player.x < e.x + e.w-3 &&
+        player.y + player.h > e.y+3 && player.y < e.y + e.h) {
+      const falling = player.vy > 1;
+      const onTop = (player.y + player.h) - e.y < 22;
+      if (falling && onTop) {
+        e.alive = false; e.pop = 18; player.vy = STOMP_BOUNCE;
+        player.score += 50; totalScoreAdd(50); sfx.stomp();
+      } else if (player.invuln === 0) {
+        hurt();
+      }
+    }
+  });
+
+  // hearts
+  level.hearts.forEach(h => {
+    if (h.got) return;
+    if (Math.abs((player.x+player.w/2) - h.x) < 24 && Math.abs((player.y+player.h/2) - h.y) < 26) {
+      h.got = true; player.score += 10; totalScoreAdd(10); sfx.heart();
+    }
+  });
+  // stars
+  level.stars.forEach(s => {
+    if (s.got) return;
+    if (Math.abs((player.x+player.w/2) - s.x) < 26 && Math.abs((player.y+player.h/2) - s.y) < 28) {
+      s.got = true; player.stars++; totalStars++; player.score += 100; totalScoreAdd(100); sfx.star();
+    }
+  });
+
+  // goal
+  const g = level.goal;
+  if (player.x + player.w > g.x && player.x < g.x + g.w &&
+      player.y + player.h > g.y && player.y < g.y + g.h) {
+    state = 'levelcomplete';
+    sfx.win();
+  }
+
+  if (bannerTimer > 0) bannerTimer--;
+}
+
+function totalScoreAdd(n){ totalScore += n; }
+
+function hurt() {
+  if (player.invuln > 0) return;
+  player.hearts--;
+  sfx.hit();
+  player.invuln = 90;
+  if (player.hearts <= 0) player.hearts = 3; // gentle: never a hard game over
+  // respawn at checkpoint
+  player.x = player.checkpoint.x;
+  player.y = player.checkpoint.y;
+  player.vx = 0; player.vy = 0;
+}
+
+// ============================================================
+//  CAMERA
+// ============================================================
+function cameraX() {
+  let cx = player.x + player.w/2 - VIEW_W/2;
+  if (cx < 0) cx = 0;
+  if (cx > level.pixWidth - VIEW_W) cx = level.pixWidth - VIEW_W;
+  if (level.pixWidth < VIEW_W) cx = 0;
+  return cx;
+}
+
+// ============================================================
+//  RENDERING
+// ============================================================
+function drawBackground(camx) {
+  const th = level.def.theme;
+  const grad = ctx.createLinearGradient(0,0,0,VIEW_H);
+  grad.addColorStop(0, th.top); grad.addColorStop(1, th.bot);
+  ctx.fillStyle = grad; ctx.fillRect(0,0,VIEW_W,VIEW_H);
+
+  // rainbow arc for level 5
+  if (th.rainbow) {
+    const cols = ['#ff9ec4','#ffcf9e','#fff59e','#b6f0a8','#a8d8ff','#d0b6ff'];
+    const cxArc = VIEW_W/2 - camx*0.15, cyArc = VIEW_H + 120;
+    for (let i=0;i<cols.length;i++){
+      ctx.beginPath();
+      ctx.strokeStyle = cols[i]; ctx.lineWidth = 14;
+      ctx.arc(cxArc, cyArc, 300 - i*14, Math.PI, 2*Math.PI);
+      ctx.stroke();
+    }
+  }
+
+  // stars (night level)
+  if (level.def.name.includes('Starry')) {
+    ctx.fillStyle = '#fff7c2';
+    for (let i=0;i<60;i++){
+      const sx = ((i*137 - camx*0.3) % (level.pixWidth)) ;
+      let px = ((sx % VIEW_W)+VIEW_W)%VIEW_W;
+      const py = (i*73) % 220;
+      ctx.fillRect(px, py, 2, 2);
+    }
+  }
+
+  // parallax hills
+  ctx.fillStyle = th.hill;
+  for (let i=-1;i<8;i++){
+    const hx = i*220 - (camx*0.4)%220;
+    ctx.beginPath();
+    ctx.ellipse(hx+110, VIEW_H-40, 150, 90, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.fillStyle = th.hill2;
+  for (let i=-1;i<9;i++){
+    const hx = i*180 - (camx*0.6)%180;
+    ctx.beginPath();
+    ctx.ellipse(hx+90, VIEW_H-20, 120, 70, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // clouds
+  ctx.fillStyle = th.cloud;
+  for (let i=-1;i<7;i++){
+    const cxp = i*260 - (camx*0.25)%260;
+    const cyp = 40 + (i%3)*36;
+    drawCloud(cxp+80, cyp);
+  }
+}
+function drawCloud(x,y){
+  ctx.beginPath();
+  ctx.arc(x,y,18,0,Math.PI*2);
+  ctx.arc(x+22,y-6,22,0,Math.PI*2);
+  ctx.arc(x+48,y,18,0,Math.PI*2);
+  ctx.arc(x+24,y+8,20,0,Math.PI*2);
+  ctx.fill();
+}
+
+function drawTiles(camx) {
+  const th = level.def.theme;
+  const startC = Math.max(0, Math.floor(camx / TILE));
+  const endC = Math.min(level.cols-1, Math.ceil((camx+VIEW_W)/TILE));
+  for (let r=0;r<ROWS;r++){
+    for (let c=startC;c<=endC;c++){
+      if (!level.solid[r][c]) continue;
+      const x = c*TILE - camx, y = r*TILE;
+      const above = solidAt(level, c, r-1);
+      // body
+      ctx.fillStyle = (r >= GROUND_TOP) ? '#caa6e0' : '#ffc0e6';
+      ctx.fillRect(x, y, TILE, TILE);
+      // grassy / candy top
+      if (!above) {
+        ctx.fillStyle = (r >= GROUND_TOP) ? '#9be08a' : '#ff8fd0';
+        ctx.fillRect(x, y, TILE, 8);
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.fillRect(x+4, y+2, 6, 3);
+        ctx.fillRect(x+22, y+2, 6, 3);
+      }
+      // soil dots
+      ctx.fillStyle = 'rgba(0,0,0,0.06)';
+      ctx.fillRect(x+8, y+18, 4, 4);
+      ctx.fillRect(x+26, y+26, 4, 4);
+    }
+  }
+}
+
+function drawMovers(camx){
+  level.movers.forEach(m=>{
+    const x = m.x - camx, y = m.y;
+    ctx.fillStyle = '#ffd24a';
+    ctx.fillRect(x, y, m.w, m.h);
+    ctx.fillStyle = '#ffe79a';
+    ctx.fillRect(x, y, m.w, 4);
+    ctx.fillStyle = '#e0a800';
+    for (let i=6;i<m.w;i+=16) ctx.fillRect(x+i, y+m.h-4, 8, 3);
+  });
+}
+
+function drawEntities(camx) {
+  // hearts
+  level.hearts.forEach(h=>{
+    if (h.got) return;
+    h.bob += 0.08;
+    const yy = h.y + Math.sin(h.bob)*4;
+    drawSprite(SPR_HEART, h.x-camx-16, yy-16, 4, false);
+  });
+  // stars
+  level.stars.forEach(s=>{
+    if (s.got) return;
+    s.bob += 0.1;
+    const yy = s.y + Math.sin(s.bob)*4;
+    drawSprite(SPR_STAR, s.x-camx-17.5, yy-17.5, 5, false);
+  });
+  // enemies
+  level.enemies.forEach(e=>{
+    const ex = e.x - camx;
+    if (e.alive) {
+      drawSprite(SPR_KUROMI, ex-2, e.y-2, 2, e.vx < 0);
+    } else if (e.pop > 0) {
+      // poof puff
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      const s = (18 - e.pop);
+      ctx.beginPath();
+      ctx.arc(ex+14, e.y+14, 6+s, 0, Math.PI*2);
+      ctx.fill();
+    }
+  });
+  // goal — Hello Kitty on a little pedestal
+  const g = level.goal;
+  const gx = g.x - camx;
+  // pedestal / castle hint
+  ctx.fillStyle = '#ffd1ec';
+  ctx.fillRect(gx-6, g.y+44, 60, 6);
+  drawSprite(SPR_KITTY, gx, g.y, 3, false);
+  // sparkles around kitty
+  ctx.fillStyle = '#fff4b0';
+  const t = performance.now()/200;
+  for (let i=0;i<4;i++){
+    const a = t + i*1.6;
+    ctx.fillRect(gx+24 + Math.cos(a)*34, g.y+24 + Math.sin(a)*34, 3, 3);
+  }
+}
+
+function drawPlayer(camx) {
+  if (player.invuln > 0 && Math.floor(player.invuln/4)%2===0) return; // blink
+  const px = player.x - camx;
+  let py = player.y;
+  // tiny walk bob
+  if (player.vx !== 0 && player.onGround) py += Math.sin(player.walkAnim)*1.5;
+  drawSprite(SPR_MARMAR, px-4, py, 2, player.facing < 0);
+}
+
+function drawHUD() {
+  // panel
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  roundRect(8,8,250,40,12); ctx.fill();
+  // hearts
+  for (let i=0;i<3;i++){
+    const filled = i < player.hearts;
+    if (filled) drawSprite(SPR_HEART, 18+i*26, 16, 3, false);
+    else { ctx.fillStyle = 'rgba(180,150,170,0.5)'; ctx.fillRect(18+i*26, 18, 22, 20); }
+  }
+  // star + score
+  drawSprite(SPR_STAR, 104, 16, 3, false);
+  ctx.fillStyle = '#a23a78';
+  ctx.font = 'bold 18px "Comic Sans MS", system-ui';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('x' + totalStars, 128, 30);
+  ctx.fillText('Score ' + totalScore, 168, 30);
+
+  // level name
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  const txt = level.def.name;
+  ctx.font = 'bold 16px "Comic Sans MS", system-ui';
+  const w = ctx.measureText(txt).width + 24;
+  roundRect(VIEW_W - w - 10, 10, w, 30, 10); ctx.fill();
+  ctx.fillStyle = '#a23a78';
+  ctx.textAlign = 'center';
+  ctx.fillText(txt, VIEW_W - 10 - w/2, 26);
+  ctx.textAlign = 'left';
+
+  // entry banner
+  if (bannerTimer > 0) {
+    const a = Math.min(1, bannerTimer/30);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#a23a78';
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 40px "Comic Sans MS", system-ui';
+    ctx.fillText(level.def.name, VIEW_W/2, VIEW_H/2 - 20);
+    ctx.font = 'bold 20px "Comic Sans MS", system-ui';
+    ctx.fillText('Find Hello Kitty! 💖', VIEW_W/2, VIEW_H/2 + 20);
+    ctx.textAlign = 'left';
+    ctx.globalAlpha = 1;
+  }
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+// ---------- overlay screens ----------
+function drawStartScreen() {
+  const grad = ctx.createLinearGradient(0,0,0,VIEW_H);
+  grad.addColorStop(0,'#ffd6f2'); grad.addColorStop(1,'#cfeaff');
+  ctx.fillStyle = grad; ctx.fillRect(0,0,VIEW_W,VIEW_H);
+  // floating hearts deco
+  ctx.globalAlpha = 0.6;
+  for (let i=0;i<12;i++){
+    const x = (i*97 + (performance.now()/40)) % VIEW_W;
+    const y = (i*61 + Math.sin(performance.now()/600+i)*20) % VIEW_H;
+    drawSprite(SPR_HEART, x, y, 3, false);
+  }
+  ctx.globalAlpha = 1;
+
+  // characters
+  drawSprite(SPR_MARMAR, VIEW_W/2-150, 150, 5, false);
+  drawSprite(SPR_KITTY, VIEW_W/2+70, 150, 5, false);
+
+  ctx.textAlign='center';
+  ctx.fillStyle = '#ff5fa6';
+  ctx.font = 'bold 52px "Comic Sans MS", system-ui';
+  ctx.fillText('Super Marmar', VIEW_W/2, 90);
+  ctx.fillStyle = '#a23a78';
+  ctx.font = 'bold 30px "Comic Sans MS", system-ui';
+  ctx.fillText('Rainbow Rescue', VIEW_W/2, 128);
+
+  ctx.fillStyle = '#7a4a6a';
+  ctx.font = 'bold 20px "Comic Sans MS", system-ui';
+  ctx.fillText('Help Marmar reach Hello Kitty!', VIEW_W/2, 320);
+  ctx.font = '16px "Comic Sans MS", system-ui';
+  ctx.fillText('Move with  ←  →     Jump with  Space  or  ↑', VIEW_W/2, 352);
+
+  // pulsing start prompt
+  const p = 0.6 + 0.4*Math.sin(performance.now()/300);
+  ctx.globalAlpha = p;
+  ctx.fillStyle = '#ff3d96';
+  ctx.font = 'bold 26px "Comic Sans MS", system-ui';
+  ctx.fillText('▶  Press ENTER or Click to Play', VIEW_W/2, 410);
+  ctx.globalAlpha = 1;
+  ctx.textAlign='left';
+}
+
+function drawLevelComplete() {
+  // keep last frame underneath, dim it
+  ctx.fillStyle = 'rgba(255, 235, 248, 0.82)';
+  ctx.fillRect(0,0,VIEW_W,VIEW_H);
+  ctx.textAlign='center';
+  drawSprite(SPR_KITTY, VIEW_W/2-90, 150, 6, false);
+  drawSprite(SPR_MARMAR, VIEW_W/2+10, 150, 6, false);
+  ctx.fillStyle = '#ff5fa6';
+  ctx.font = 'bold 46px "Comic Sans MS", system-ui';
+  ctx.fillText('Level Complete! 🌟', VIEW_W/2, 110);
+  ctx.fillStyle = '#a23a78';
+  ctx.font = 'bold 22px "Comic Sans MS", system-ui';
+  ctx.fillText('Score: ' + totalScore + '    Stars: ' + totalStars, VIEW_W/2, 300);
+  const p = 0.6 + 0.4*Math.sin(performance.now()/300);
+  ctx.globalAlpha = p;
+  ctx.fillStyle = '#ff3d96';
+  ctx.font = 'bold 24px "Comic Sans MS", system-ui';
+  const more = (levelIndex < LEVELS.length-1);
+  ctx.fillText(more ? '▶  Press SPACE for the next world!' : '▶  Press SPACE for the finale!', VIEW_W/2, 360);
+  ctx.globalAlpha = 1;
+  ctx.textAlign='left';
+}
+
+function drawWin() {
+  const grad = ctx.createLinearGradient(0,0,0,VIEW_H);
+  grad.addColorStop(0,'#ffe3f5'); grad.addColorStop(1,'#dff0ff');
+  ctx.fillStyle = grad; ctx.fillRect(0,0,VIEW_W,VIEW_H);
+  // confetti
+  for (let i=0;i<40;i++){
+    const cols=['#ff9ec4','#ffd24a','#a8d8ff','#b6f0a8','#d0b6ff'];
+    ctx.fillStyle = cols[i%5];
+    const x = (i*83 + performance.now()/8) % VIEW_W;
+    const y = (i*53 + performance.now()/6) % VIEW_H;
+    ctx.fillRect(x, y, 6, 6);
+  }
+  ctx.textAlign='center';
+  drawSprite(SPR_MARMAR, VIEW_W/2-120, 180, 6, false);
+  drawSprite(SPR_KITTY, VIEW_W/2+20, 180, 6, false);
+  ctx.fillStyle = '#ff3d96';
+  ctx.font = 'bold 50px "Comic Sans MS", system-ui';
+  ctx.fillText('You did it, Marmar! 🎉', VIEW_W/2, 90);
+  ctx.fillStyle = '#a23a78';
+  ctx.font = 'bold 26px "Comic Sans MS", system-ui';
+  ctx.fillText('Hello Kitty is rescued! 💖', VIEW_W/2, 130);
+  ctx.font = 'bold 22px "Comic Sans MS", system-ui';
+  ctx.fillText('Final Score: ' + totalScore + '   Stars: ' + totalStars, VIEW_W/2, 360);
+  const p = 0.6 + 0.4*Math.sin(performance.now()/300);
+  ctx.globalAlpha = p;
+  ctx.fillStyle = '#ff5fa6';
+  ctx.font = 'bold 22px "Comic Sans MS", system-ui';
+  ctx.fillText('▶  Press ENTER to play again', VIEW_W/2, 410);
+  ctx.globalAlpha = 1;
+  ctx.textAlign='left';
+}
+
+// ============================================================
+//  MAIN LOOP
+// ============================================================
+function frame() {
+  ctx.clearRect(0,0,VIEW_W,VIEW_H);
+  if (state === 'start') {
+    drawStartScreen();
+  } else if (state === 'playing') {
+    update();
+    if (state === 'playing') {     // update may have changed state
+      const camx = cameraX();
+      updateMovers();
+      drawBackground(camx);
+      drawTiles(camx);
+      drawMovers(camx);
+      drawEntities(camx);
+      drawPlayer(camx);
+      drawHUD();
+    } else if (state === 'levelcomplete') {
+      drawLevelComplete();
+    }
+  } else if (state === 'levelcomplete') {
+    drawLevelComplete();
+  } else if (state === 'win') {
+    drawWin();
+  }
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
