@@ -2,39 +2,199 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
 <title>Super Marmar: Rainbow Rescue</title>
 <style>
+  :root {
+    --bg-ink: #24162a;
+    --bg-plum: #5a2c62;
+    --pink: #ff69b8;
+    --pink-hot: #ff3d9e;
+    --pink-soft: #ffd6ef;
+    --cream: #fff7fd;
+    --purple: #9b3f91;
+    --cyan: #8ee8ff;
+    --shadow: rgba(102, 32, 89, 0.35);
+  }
+  * {
+    box-sizing: border-box;
+  }
   html, body {
     margin: 0; padding: 0; height: 100%;
-    background: #f8e6f4;
+    background: var(--bg-ink);
     font-family: 'Comic Sans MS', 'Trebuchet MS', system-ui, sans-serif;
     overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
   #wrap {
+    position: relative;
     display: flex; align-items: center; justify-content: center;
-    height: 100%; flex-direction: column; gap: 10px;
-    background: radial-gradient(circle at 50% 30%, #fff0fb 0%, #f5d9ee 60%, #e9c6e6 100%);
+    min-height: 100dvh; flex-direction: column; gap: clamp(8px, 1.6dvh, 14px);
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    background:
+      radial-gradient(circle at 16% 14%, rgba(255, 105, 184, 0.32), transparent 28%),
+      radial-gradient(circle at 86% 18%, rgba(142, 232, 255, 0.26), transparent 26%),
+      linear-gradient(135deg, #331a3e 0%, #7f3b82 42%, #ffd4ef 100%);
+    isolation: isolate;
+  }
+  #wrap::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px);
+    background-size: 34px 34px;
+    mask-image: linear-gradient(to bottom, rgba(0,0,0,0.5), rgba(0,0,0,0.08));
   }
   #game {
     image-rendering: pixelated;
     image-rendering: crisp-edges;
-    border: 6px solid #ff9ed6;
-    border-radius: 14px;
-    box-shadow: 0 10px 30px rgba(200, 100, 180, 0.4);
+    border: clamp(4px, 0.8vw, 8px) solid var(--pink);
+    border-radius: clamp(16px, 2.4vw, 24px);
+    box-shadow:
+      0 0 0 clamp(2px, 0.45vw, 5px) rgba(255,255,255,0.72),
+      0 24px 60px rgba(36, 22, 42, 0.38),
+      0 0 42px rgba(255, 61, 158, 0.34);
     background: #bfe3ff;
-    max-width: 96vw;
-    max-height: 86vh;
+    width: min(100%, 880px, calc((100dvh - 136px) * 1.6667));
+    height: auto;
+    aspect-ratio: 5 / 3;
+    display: block;
+    flex: 0 1 auto;
+    touch-action: none;
   }
   #hint {
-    color: #c0568f; font-size: 14px; letter-spacing: 0.3px;
+    color: var(--cream); font-size: clamp(12px, 2.7vw, 14px); letter-spacing: 0.3px;
+    text-align: center;
+    max-width: min(92vw, 760px);
+    padding: 8px 14px;
+    border: 1px solid rgba(255,255,255,0.28);
+    border-radius: 999px;
+    background: rgba(36, 22, 42, 0.34);
+    backdrop-filter: blur(10px);
   }
-  #hint b { color: #a23a78; }
+  #hint b { color: #ffd3ee; }
+  #touchControls {
+    width: min(100%, 920px);
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: clamp(14px, 3vw, 28px);
+    touch-action: none;
+    padding: 0 clamp(6px, 2vw, 14px);
+  }
+  .touch-cluster {
+    display: flex;
+    align-items: center;
+    gap: clamp(10px, 2.4vw, 16px);
+    padding: clamp(7px, 1.6vw, 10px);
+    border: 1px solid rgba(255,255,255,0.44);
+    border-radius: 28px;
+    background: linear-gradient(135deg, rgba(255,255,255,0.38), rgba(255,214,239,0.18));
+    box-shadow: 0 18px 46px rgba(45, 16, 49, 0.22);
+    backdrop-filter: blur(14px);
+  }
+  .touch-btn {
+    width: clamp(58px, 13vw, 76px);
+    height: clamp(58px, 13vw, 76px);
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    border-radius: 20px;
+    background:
+      linear-gradient(180deg, rgba(255,255,255,0.88), rgba(255,199,231,0.9)),
+      radial-gradient(circle at 50% 0%, rgba(142,232,255,0.58), transparent 56%);
+    color: var(--purple);
+    box-shadow:
+      inset 0 2px 0 rgba(255,255,255,0.82),
+      0 12px 24px var(--shadow);
+    font: 900 clamp(24px, 8vw, 34px) 'Comic Sans MS', system-ui, sans-serif;
+    line-height: 1;
+    touch-action: none;
+    transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+  }
+  .touch-btn:active,
+  .touch-btn.is-down {
+    transform: translateY(3px) scale(0.96);
+    background: linear-gradient(180deg, #ff8dcc, var(--pink-hot));
+    color: #fff;
+    box-shadow:
+      inset 0 2px 0 rgba(255,255,255,0.42),
+      0 6px 14px rgba(102, 32, 89, 0.34);
+  }
+  .touch-btn.jump {
+    width: clamp(76px, 18vw, 104px);
+    height: clamp(76px, 18vw, 104px);
+    border-radius: 999px;
+    font-size: clamp(28px, 9vw, 40px);
+    color: var(--pink-hot);
+  }
+  .touch-btn.mute {
+    width: clamp(50px, 11vw, 62px);
+    height: clamp(50px, 11vw, 62px);
+    border-radius: 18px;
+    font-size: clamp(18px, 5vw, 24px);
+  }
+  @media (pointer: coarse), (max-width: 760px) {
+    #wrap {
+      justify-content: flex-start;
+      gap: clamp(8px, 1.5dvh, 12px);
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
+    }
+    #touchControls {
+      display: flex;
+    }
+    #hint {
+      display: none;
+    }
+  }
+  @media (orientation: portrait) and (max-width: 760px) {
+    #game {
+      width: min(100%, calc((100dvh - 144px) * 1.6667));
+    }
+  }
+  @media (orientation: landscape) and (max-height: 620px) {
+    #wrap {
+      justify-content: center;
+    }
+    #game {
+      width: min(96vw, 920px, calc((100dvh - 126px) * 1.6667));
+    }
+    #touchControls {
+      max-width: min(94vw, 960px);
+    }
+    .touch-cluster {
+      padding: 6px;
+      border-radius: 24px;
+    }
+    .touch-btn {
+      width: clamp(54px, 8vw, 70px);
+      height: clamp(54px, 8vw, 70px);
+    }
+    .touch-btn.jump {
+      width: clamp(70px, 10vw, 92px);
+      height: clamp(70px, 10vw, 92px);
+    }
+  }
 </style>
 </head>
 <body>
 <div id="wrap">
   <canvas id="game" width="800" height="480"></canvas>
+  <div id="touchControls" aria-label="Mobile controls">
+    <div class="touch-cluster" aria-label="Move">
+      <button class="touch-btn" type="button" data-control="left" aria-label="Move left">&larr;</button>
+      <button class="touch-btn" type="button" data-control="right" aria-label="Move right">&rarr;</button>
+    </div>
+    <div class="touch-cluster" aria-label="Actions">
+      <button class="touch-btn mute" type="button" data-control="mute" aria-label="Music on or off">M</button>
+      <button class="touch-btn jump" type="button" data-control="jump" aria-label="Jump">&uarr;</button>
+    </div>
+  </div>
   <div id="hint">Move: <b>&larr; &rarr;</b> &nbsp;•&nbsp; Jump: <b>Space</b> or <b>&uarr;</b> &nbsp;•&nbsp; Music on/off: <b>M</b></div>
 </div>
 <script>
@@ -362,6 +522,7 @@ function loadLevel(i) {
 //  INPUT
 // ============================================================
 const keys = {};
+const virtualInput = { left:false, right:false, jump:false };
 const JUMP_KEYS = ['Space','ArrowUp','KeyW'];
 const LEFT_KEYS = ['ArrowLeft','KeyA'];
 const RIGHT_KEYS = ['ArrowRight','KeyD'];
@@ -375,17 +536,16 @@ window.addEventListener('keydown', (e) => {
   if (state === 'start' && (e.code === 'Enter' || JUMP_KEYS.includes(e.code))) {
     beginGame();
   } else if (state === 'levelcomplete' && (e.code === 'Enter' || JUMP_KEYS.includes(e.code))) {
-    levelIndex++;
-    if (levelIndex >= LEVELS.length) { state = 'win'; sfx.win(); }
-    else { loadLevel(levelIndex); state = 'playing'; }
+    advanceLevel();
   } else if (state === 'win' && e.code === 'Enter') {
-    levelIndex = 0; totalScore = 0; totalStars = 0; loadLevel(0); state = 'playing';
+    restartGame();
   }
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-canvas.addEventListener('mousedown', () => {
-  initAudio(); startMusic();
-  if (state === 'start') beginGame();
+window.addEventListener('blur', clearInput);
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  activatePrimary();
 });
 
 function beginGame() {
@@ -395,9 +555,66 @@ function beginGame() {
   state = 'playing';
 }
 
-function leftDown(){ return LEFT_KEYS.some(k=>keys[k]); }
-function rightDown(){ return RIGHT_KEYS.some(k=>keys[k]); }
-function jumpDown(){ return JUMP_KEYS.some(k=>keys[k]); }
+function advanceLevel() {
+  initAudio(); startMusic();
+  levelIndex++;
+  if (levelIndex >= LEVELS.length) { state = 'win'; sfx.win(); }
+  else { loadLevel(levelIndex); state = 'playing'; }
+}
+
+function restartGame() {
+  initAudio(); startMusic();
+  levelIndex = 0; totalScore = 0; totalStars = 0; loadLevel(0); state = 'playing';
+}
+
+function activatePrimary() {
+  if (state === 'start') beginGame();
+  else if (state === 'levelcomplete') advanceLevel();
+  else if (state === 'win') restartGame();
+  else { initAudio(); startMusic(); }
+}
+
+function clearInput() {
+  for (const code in keys) keys[code] = false;
+  virtualInput.left = false;
+  virtualInput.right = false;
+  virtualInput.jump = false;
+  document.querySelectorAll('.touch-btn.is-down').forEach(btn => btn.classList.remove('is-down'));
+}
+
+function bindTouchControls() {
+  document.querySelectorAll('[data-control]').forEach((button) => {
+    const action = button.dataset.control;
+    const press = (e) => {
+      e.preventDefault();
+      button.setPointerCapture(e.pointerId);
+      button.classList.add('is-down');
+      if (action === 'mute') {
+        initAudio();
+        musicOn = !musicOn;
+        return;
+      }
+      virtualInput[action] = true;
+      if (action === 'jump') activatePrimary();
+    };
+    const release = (e) => {
+      e.preventDefault();
+      if (action !== 'mute') virtualInput[action] = false;
+      button.classList.remove('is-down');
+    };
+    button.addEventListener('pointerdown', press);
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('lostpointercapture', release);
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+}
+
+bindTouchControls();
+
+function leftDown(){ return virtualInput.left || LEFT_KEYS.some(k=>keys[k]); }
+function rightDown(){ return virtualInput.right || RIGHT_KEYS.some(k=>keys[k]); }
+function jumpDown(){ return virtualInput.jump || JUMP_KEYS.some(k=>keys[k]); }
 
 // ============================================================
 //  PHYSICS & COLLISION
@@ -801,14 +1018,14 @@ function drawStartScreen() {
   ctx.font = 'bold 20px "Comic Sans MS", system-ui';
   ctx.fillText('Help Marmar reach Hello Kitty!', VIEW_W/2, 320);
   ctx.font = '16px "Comic Sans MS", system-ui';
-  ctx.fillText('Move with  ←  →     Jump with  Space  or  ↑', VIEW_W/2, 352);
+  ctx.fillText('Use buttons or keyboard to move and jump', VIEW_W/2, 352);
 
   // pulsing start prompt
   const p = 0.6 + 0.4*Math.sin(performance.now()/300);
   ctx.globalAlpha = p;
   ctx.fillStyle = '#ff3d96';
   ctx.font = 'bold 26px "Comic Sans MS", system-ui';
-  ctx.fillText('▶  Press ENTER or Click to Play', VIEW_W/2, 410);
+  ctx.fillText('▶  Tap Jump or press ENTER to play', VIEW_W/2, 410);
   ctx.globalAlpha = 1;
   ctx.textAlign='left';
 }
@@ -831,7 +1048,7 @@ function drawLevelComplete() {
   ctx.fillStyle = '#ff3d96';
   ctx.font = 'bold 24px "Comic Sans MS", system-ui';
   const more = (levelIndex < LEVELS.length-1);
-  ctx.fillText(more ? '▶  Press SPACE for the next world!' : '▶  Press SPACE for the finale!', VIEW_W/2, 360);
+  ctx.fillText(more ? '▶  Tap Jump for the next world!' : '▶  Tap Jump for the finale!', VIEW_W/2, 360);
   ctx.globalAlpha = 1;
   ctx.textAlign='left';
 }
@@ -863,7 +1080,7 @@ function drawWin() {
   ctx.globalAlpha = p;
   ctx.fillStyle = '#ff5fa6';
   ctx.font = 'bold 22px "Comic Sans MS", system-ui';
-  ctx.fillText('▶  Press ENTER to play again', VIEW_W/2, 410);
+  ctx.fillText('▶  Tap Jump or press ENTER to play again', VIEW_W/2, 410);
   ctx.globalAlpha = 1;
   ctx.textAlign='left';
 }
