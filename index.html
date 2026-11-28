@@ -220,6 +220,17 @@ const JUMP_VEL = -13.5;
 const MAX_FALL = 16;
 const STOMP_BOUNCE = -11;
 const POOF_FRAMES = 40;      // how long a bopped Gloomie's happy cloud floats (visual only)
+// Ear Flutter: from Starry Night on (after Cloud Sky's storm clears, Marmar's
+// ears lift), holding Jump while falling caps the fall speed. Before that world
+// the physics are exactly the original ones.
+const FLUTTER_WORLD = 3;     // LEVELS index where flutter starts
+const FLUTTER_FALL = 2.2;    // max fall speed while fluttering
+// Grey to colour: a world starts washed out and regains colour with every
+// Kindness Heart (up to GLOOM_HEARTS), then blooms to full colour with its ribbon.
+const GLOOM_START = 0.15, GLOOM_HEARTS = 0.60;
+const BLOOM_FRAMES = 50;     // ribbon bloom to full colour
+const NAP_FRAMES = 78;       // out of hearts: a ~1.3s nap with Gudetama
+const PAN_BUBBLE_FRAMES = 90;
 
 // ============================================================
 //  PIXEL SPRITES  (palette + char grids; '.' = transparent)
@@ -725,6 +736,11 @@ function drawKittyBalloon(x, groundY, topY, r) {
 //  hearts/stars:[col,row]  enemies:[col,surfaceRow,patrolTiles]
 //  movers:[col,row,len,axis('x'|'y'),rangeTiles,speed]
 //  start/goal:[col,surfaceRow]
+//  Story pickups (added for Rainbow Rescue; the fields above are the original levels):
+//  ribbon:[col,row]  the world's ribbon, on the main ground path just before the goal
+//                    (WORLDS[i].ribbon gives its colour; the castle has none)
+//  diary:[col,row]   one of Kuromi's diary pages, somewhere high but reachable
+//  pans:[[col,surfaceRow],...]  Gudetama frying-pan checkpoints on safe ground
 // ============================================================
 const LEVELS = [
   { // 1 — Pastel Meadow
@@ -738,6 +754,7 @@ const LEVELS = [
     enemies: [[24,10,2],[45,10,3],[62,10,2]],
     movers: [],
     start: [2,10], goal: [69,10],
+    ribbon: [66,9], diary: [22,2], pans: [[17,10],[53,10]],
   },
   { // 2 — Candy Land
     name: "2. Candy Land",
@@ -750,6 +767,7 @@ const LEVELS = [
     enemies: [[19,10,3],[36,10,2],[56,10,3],[74,10,2]],
     movers: [],
     start: [2,10], goal: [85,10],
+    ribbon: [80,9], diary: [22,5], pans: [[43,10],[63,10]],
   },
   { // 3 — Cloud Sky
     name: "3. Cloud Sky",
@@ -762,6 +780,7 @@ const LEVELS = [
     enemies: [[18,10,3],[36,10,2],[52,10,3],[70,10,3],[83,10,2]],
     movers: [],
     start: [2,10], goal: [93,10],
+    ribbon: [88,9], diary: [88,2], pans: [[25,10],[63,10]],
   },
   { // 4 — Starry Night
     name: "4. Starry Night",
@@ -774,6 +793,7 @@ const LEVELS = [
     enemies: [[24,10,3],[42,10,2],[63,10,3],[82,10,3],[96,10,2]],
     movers: [[14,8,3,'x',4,1.2],[62,7,3,'y',3,1.0]],
     start: [2,10], goal: [99,10],
+    ribbon: [92,9], diary: [46,2], pans: [[36,10],[76,10]],
   },
   { // 5 — Rainbow Castle
     name: "5. Rainbow Castle",
@@ -786,6 +806,7 @@ const LEVELS = [
     enemies: [[20,10,3],[38,10,2],[54,10,3],[72,10,3],[88,10,3],[101,10,2]],
     movers: [[16,8,3,'x',5,1.3],[67,7,3,'y',3,1.1]],
     start: [2,10], goal: [111,10],
+    diary: [62,2], pans: [[44,10],[79,10]],
   },
 ];
 
@@ -872,7 +893,7 @@ const SCENES = {
       text:"Let's pick one together.\nIf it's wrong, we'll just turn around." },
     { kind:'talk', who:'mymelody', pose:'happy', props:[{p:'ribbon', x:400, y:150, color:'#ff4d5e'}],
       cast:[{who:'marmar', pose:'happy', x:300}, {who:'mymelody', pose:'happy', x:500, flip:true}],
-      text:"We picked wrong and turned around!\nAnd everything was fine! Hee hee!\nOh, look! The Red Ribbon was on the windmill!" },
+      text:"We picked wrong and turned around!\nAnd everything was fine! Hee hee!\nAnd you found the Red Ribbon! Hooray!" },
   ]},
 
   w2_end: { bg:1, ground:CANDY_GROUND,
@@ -888,7 +909,7 @@ const SCENES = {
       text:'I saved my cinnamon roll for the party.\nHalf for you?' },
     { kind:'talk', who:'pompompurin', pose:'eat', props:[{p:'pudding', x:640, ribbon:'#ff9a3c'}],
       cast:[{who:'marmar', pose:'happy', x:280}, {who:'pompompurin', pose:'eat', x:480, h:100, flip:true}],
-      text:'A snack shared is a snack with company!\nPudding first. Worry later.\nOh! The Orange Ribbon was round the pudding!' },
+      text:'A snack shared is a snack with company!\nPudding first. Worry later.\nYour Orange Ribbon looks lovely on the pudding!' },
   ]},
 
   w3_intro: { bg:2, ground:SKY_GROUND,
@@ -913,7 +934,7 @@ const SCENES = {
       text:"It's okay to be mad.\nDo you want to sing it out with us?" },
     { kind:'talk', who:'retsuko', pose:'cheer', props:[{p:'ribbon', x:400, y:150, color:'#3f8fff'}],
       cast:[{who:'marmar', pose:'cheer', x:280}, {who:'retsuko', pose:'cheer', x:500, h:100, flip:true}],
-      text:'La la LAAA! The thunder turned into drums!\nAnd the Blue Ribbon was on my microphone stand!' },
+      text:'La la LAAA! The thunder turned into drums!\nThe sky is clear. Look, your ears are lifting!' },
   ]},
 
   w4_end: { bg:3, ground:NIGHT_GROUND,
@@ -927,7 +948,7 @@ const SCENES = {
       text:"Tell Kiki I'm not sorry EITHER.\n…Is he okay?" },
     { kind:'talk', who:['kiki','lala'], name:'Kiki & Lala', pose:'happy', props:['stars', {p:'ribbon', x:400, y:150, color:'#5a4bd1'}],
       cast:[{who:'kiki', pose:'happy', x:280, h:90}, {who:'marmar', pose:'happy', x:400, h:84}, {who:'lala', pose:'happy', x:520, h:90, flip:true}],
-      text:"Sorry! …Jinx! Here's the Indigo Ribbon.\nA purple shooting star fell in Candy Land.\nIt looked just like an envelope!" },
+      text:"Sorry! …Jinx! You found the Indigo Ribbon!\nA purple shooting star fell in Candy Land.\nIt looked just like an envelope!" },
   ]},
 
   // ≤4 boxes, captions included
@@ -1007,6 +1028,22 @@ const SCENES = {
             {who:'badtzmaru', pose:'happy', x:704, h:74}],
       caption:'Three cheers for Super Marmar!' },
   ]},
+
+  // Kuromi's diary pages (one hidden in each world). overlay: drawn over the
+  // paused level, which carries on exactly where it was afterwards.
+  diary_1: { overlay:true, pages: [{ kind:'diary', name:'Grievance No. 1',
+    text:"Everybody got a party balloon. EVERYBODY.\nI watched my window all day. Nothing.\nFine. I didn't want to go anyway.\n(I had already picked my outfit.)" }]},
+  diary_2: { overlay:true, pages: [{ kind:'diary', name:'Grievance No. 2',
+    text:"I pulled the bow so they'd HAVE to notice me.\nThe whole rainbow fell down.\nI did NOT mean that part.\nDo not tell anyone." }]},
+  diary_3: { overlay:true, pages: [{ kind:'diary', name:'Grievance No. 3',
+    text:'That fluffy new pup keeps fixing everything.\nShe even shared her snack with Purin.\nNobody is THAT nice. Suspicious.' }]},
+  diary_4: { overlay:true, pages: [{ kind:'diary', name:'Grievance No. 4',
+    text:'I am having my OWN party in the castle.\nIt has purple cake. It is the best party.\nGuests so far: me.' }]},
+  diary_5: { overlay:true, pages: [{ kind:'diary', name:'Grievance No. 5',
+    text:"The party hat is itchy.\nThe cake is too big for one.\nI think I made a mistake.\nI don't know how to fix it." }]},
+  // bonus page after the finale when all five were found
+  diary_bonus: { bg:['#ffe3f5','#e8dcff'], props:['confetti'], pages: [{ kind:'diary', name:'NOT a grievance', bonus:true,
+    text:'Went to a party. It was okay.\n(It was the best day ever.)\nP.S. Marmar can stay.' }]},
 };
 
 // ============================================================
@@ -1111,12 +1148,16 @@ const sfx = {
   win(){ [523,659,784,1047,784,1047,1319].forEach((f,i)=>tone(f,0.16,'square',0.12,i*0.13)); },
   blip(){ tone(880,0.05,'triangle',0.07); tone(1320,0.06,'triangle',0.05,0.035); },
   chime(){ [784,1047,1319].forEach((f,i)=>tone(f,0.14,'triangle',0.10,i*0.09)); },
+  fanfare(){ [523,659,784,1047,1319].forEach((f,i)=>tone(f,0.14,'square',0.10,i*0.08)); tone(1568,0.4,'triangle',0.10,0.42); },
+  page(){ [660,990,1320].forEach((f,i)=>tone(f,0.09,'triangle',0.08,i*0.06)); },
+  meh(){ tone(330,0.18,'triangle',0.09); tone(247,0.3,'triangle',0.08,0.16); },
+  nap(){ [523,440,349].forEach((f,i)=>tone(f,0.3,'triangle',0.08,i*0.22)); },
 };
 
 // ============================================================
 //  GAME STATE
 // ============================================================
-let state = 'start';           // start | scene | playing | levelcomplete | win
+let state = 'start';           // start | scene | playing | nap | levelcomplete | win
 let levelIndex = 0;
 let scene = null;              // { id, pages, idx, shown, then } while state === 'scene'
 // Input lock: Jump/Enter/tap are ignored until this time (ms, performance.now()),
@@ -1129,6 +1170,13 @@ function inputLocked() { return performance.now() < inputLockUntil; }
 let level = null;
 let bannerTimer = 0;
 let totalScore = 0, totalStars = 0;
+// Story progress across the run: ribbons[i] / diary[i] = found in world i.
+const progress = { ribbons: [], diary: [] };
+function resetProgress() { progress.ribbons = LEVELS.map(() => false); progress.diary = LEVELS.map(() => false); }
+resetProgress();
+const DIARY_TOTAL = LEVELS.filter(d => d.diary).length;
+function diaryCount() { return progress.diary.filter(Boolean).length; }
+let napTimer = 0;
 
 const player = {
   x:0, y:0, w:24, h:32, vx:0, vy:0, facing:1, onGround:false,
@@ -1142,7 +1190,24 @@ function loadLevel(i) {
   player.vx = 0; player.vy = 0; player.onGround = false;
   player.hearts = 3; player.score = 0; player.stars = 0; player.invuln = 60;
   player.checkpoint = { x: level.start.x, y: level.start.y };
+  player.fluttering = false; player.jumpLatch = false;
   bannerTimer = 130;
+  addStoryPickups(LEVELS[i], i);
+}
+
+// Ribbon, diary page and Gudetama pans for world i (new LEVELS fields; see above),
+// plus the world's colour state.
+function addStoryPickups(def, i) {
+  const at = (c, r) => ({ x: c*TILE + TILE/2, y: r*TILE + TILE/2, got: false, bob: Math.random()*6 });
+  level.ribbon = def.ribbon && WORLDS[i].ribbon ? at(def.ribbon[0], def.ribbon[1]) : null;
+  level.diary = def.diary ? at(def.diary[0], def.diary[1]) : null;
+  if (level.diary && progress.diary[i]) level.diary.got = true;     // a found page stays found
+  level.pans = (def.pans || []).map(([c, r], k) => ({ x: c*TILE + TILE/2, y: r*TILE, line: k % 2, bubble: 0, active: false, inside: false }));
+  level.lastPan = -1;            // index of the pan that last set the checkpoint
+  level.colour = GLOOM_START;    // 0 = all grey, 1 = full colour (what is drawn; eases to colourTarget())
+  level.bloom = 0;               // frames of ribbon bloom left
+  level.fx = [];                 // bloom rings, pickup popups
+  level.napBuddy = null;         // Gudetama, already there when Marmar wakes up somewhere new
 }
 
 // ============================================================
@@ -1202,7 +1267,7 @@ function beginGame() {
   if (!artReady()) { pendingStart = true; return; }   // max ART_TIMEOUT_MS, see frame()
   pendingStart = false;
   publishArt();
-  levelIndex = 0; totalScore = 0; totalStars = 0;
+  levelIndex = 0; totalScore = 0; totalStars = 0; resetProgress();
   playScene('opening', () => startWorld(0));
 }
 
@@ -1216,6 +1281,8 @@ function startWorld(i) {
 }
 
 function reachGoal() {
+  // backstop: the ribbon is never missed (the end scenes say it was found)
+  if (level.ribbon && !level.ribbon.got) { collectRibbon(); level.ribbon.viaGoal = true; level.colour = 1; }
   sfx.chime();
   playScene(WORLDS[levelIndex].outro, showResults);
 }
@@ -1226,8 +1293,14 @@ function advanceLevel() {
   initAudio(); startMusic();
   if (inputLocked()) return;
   const next = levelIndex + 1;
-  if (next >= LEVELS.length) playScene('finale', showWin);
+  if (next >= LEVELS.length) playScene('finale', afterFinale);
   else playScene(WORLDS[levelIndex].after, () => startWorld(next));
+}
+
+// every diary page found → Kuromi's bonus page before the win screen
+function afterFinale() {
+  if (diaryCount() >= DIARY_TOTAL) playScene('diary_bonus', showWin);
+  else showWin();
 }
 
 function showWin() { publishArt(); state = 'win'; lockInput(LOCK_SCREEN_MS); sfx.win(); }
@@ -1235,7 +1308,7 @@ function showWin() { publishArt(); state = 'win'; lockInput(LOCK_SCREEN_MS); sfx
 function restartGame() {
   initAudio(); startMusic();
   if (inputLocked()) return;
-  totalScore = 0; totalStars = 0;
+  totalScore = 0; totalStars = 0; resetProgress();
   startWorld(0);
 }
 
@@ -1387,8 +1460,9 @@ function update() {
 
   if (player.vx !== 0 && player.onGround) player.walkAnim += 0.3; else player.walkAnim = 0;
 
-  // jump
-  if (jumpDown() && player.onGround) {
+  // jump (after a flutter landing, Jump must be let go first: see jumpLatch below)
+  if (player.jumpLatch && !jumpDown()) player.jumpLatch = false;
+  if (jumpDown() && player.onGround && !player.jumpLatch) {
     player.vy = JUMP_VEL; player.onGround = false; sfx.jump();
   }
 
@@ -1401,21 +1475,29 @@ function update() {
   // move Y
   player.vy += GRAVITY;
   if (player.vy > MAX_FALL) player.vy = MAX_FALL;
+  // Ear Flutter (world 4 on): hold Jump while falling to float down slowly
+  player.fluttering = flutterEnabled() && !player.onGround && player.vy > FLUTTER_FALL && jumpDown();
+  if (player.fluttering) player.vy = FLUTTER_FALL;
   player.y += player.vy;
   player.onGround = false;
   resolveAxis(player, 'y');
   collideMovers(player);
+  // landed while fluttering (still holding Jump): don't bounce straight back up,
+  // so Marmar can stop on small platforms. Only possible from world 4 (flutter).
+  if (player.fluttering && player.onGround) player.jumpLatch = true;
 
   if (player.invuln > 0) player.invuln--;
 
   // checkpoint update: safe forward ground spot, no enemy nearby
-  if (player.onGround && player.invuln === 0 && player.x > player.checkpoint.x + 8) {
+  // (only when standing on solid tiles: never on a moving platform over a gap)
+  if (player.onGround && player.invuln === 0 && player.x > player.checkpoint.x + 8 && onSolidTiles(player)) {
     const near = level.enemies.some(e => e.alive && Math.abs(e.x - player.x) < 140);
     if (!near) player.checkpoint = { x: player.x, y: player.y - 4 };
   }
 
   // fell in a gap
   if (player.y > VIEW_H + 40) hurt();
+  if (state !== 'playing') return;           // out of hearts: napping
 
   // enemies
   level.enemies.forEach(e => {
@@ -1436,6 +1518,7 @@ function update() {
       }
     }
   });
+  if (state !== 'playing') return;           // out of hearts: napping
 
   // hearts
   level.hearts.forEach(h => {
@@ -1451,11 +1534,15 @@ function update() {
       s.got = true; player.stars++; totalStars++; player.score += 100; totalScoreAdd(100); sfx.star();
     }
   });
+  updateColour();
+  updateFx();
+  if (collectStoryPickups()) return;         // a diary page opened: the level waits, paused
 
   // goal
   const g = level.goal;
-  if (player.x + player.w > g.x && player.x < g.x + g.w &&
-      player.y + player.h > g.y && player.y < g.y + g.h) {
+  // Generous zone: any height above the friend, and everything past them to the
+  // end of the level counts, so a big hop can never overshoot the goal.
+  if (player.x + player.w > g.x && player.y < g.y + g.h) {
     reachGoal();
     return;
   }
@@ -1465,12 +1552,108 @@ function update() {
 
 function totalScoreAdd(n){ totalScore += n; }
 
+// true when both bottom corners of p stand on solid tiles (not a mover, not a ledge edge)
+function onSolidTiles(p) {
+  const feet = p.y + p.h;
+  if (feet % TILE !== 0) return false;
+  const row = feet / TILE;
+  return solidAt(level, Math.floor(p.x / TILE), row) && solidAt(level, Math.floor((p.x + p.w - 1) / TILE), row);
+}
+
+function flutterEnabled() { return levelIndex >= FLUTTER_WORLD; }
+
+// ---------- story pickups: ribbon, diary page, Gudetama pans ----------
+// Returns true when a diary page was picked up (its popup scene is now playing).
+function collectStoryPickups() {
+  const cx = player.x + player.w/2, cy = player.y + player.h/2;
+  // the ribbon sits on the ground path; its tall catch zone means even a jump over it collects it
+  const r = level.ribbon;
+  if (r && !r.got && Math.abs(cx - r.x) < 26 && cy < r.y + 40) collectRibbon();
+  // Gudetama pans: touching one makes it the checkpoint (never one behind Marmar's progress)
+  level.pans.forEach((p, k) => {
+    if (p.bubble > 0) p.bubble--;
+    const touching = Math.abs(cx - p.x) < 26 && player.y + player.h > p.y - 44 && player.y < p.y;
+    const entered = touching && !p.inside;
+    p.inside = touching;
+    if (!entered) return;
+    p.bubble = PAN_BUBBLE_FRAMES;
+    sfx.meh();
+    if (p.x + 120 >= player.checkpoint.x) {
+      player.checkpoint = { x: p.x - player.w/2, y: p.y - player.h - 4, pan: k };
+      level.lastPan = k;
+    }
+  });
+  // a pan looks "on" (drifting z) only while it is the latest checkpoint source
+  level.pans.forEach((p, k) => { p.active = k === level.lastPan; });
+  if (level.napBuddy && level.napBuddy.t > 0) level.napBuddy.t--;
+  // Kuromi's diary page: a short popup, then the level carries on exactly where it was
+  const d = level.diary;
+  if (d && !d.got && Math.abs(cx - d.x) < 26 && Math.abs(cy - d.y) < 30) {
+    d.got = true; progress.diary[levelIndex] = true;
+    sfx.page();
+    playScene('diary_' + (levelIndex + 1), resumePlay);
+    return true;
+  }
+  return false;
+}
+
+function collectRibbon() {
+  const r = level.ribbon;
+  r.got = true; progress.ribbons[levelIndex] = true;
+  level.bloom = BLOOM_FRAMES;
+  level.fx.push({ kind: 'bloom', x: r.x, y: r.y, t: 0, life: 70 });
+  level.fx.push({ kind: 'text', x: r.x, y: r.y - 40, t: 0, life: 100,
+                  text: UI_TEXT.ribbonGet[0].replace('{name}', WORLDS[levelIndex].ribbon.name), color: WORLDS[levelIndex].ribbon.color });
+  sfx.fanfare();
+}
+
+function resumePlay() { publishArt(); state = 'playing'; clearInput(); }
+
+// World colour: GLOOM_START, + a share per Kindness Heart up to GLOOM_HEARTS, 1 with the ribbon.
+function colourTarget() {
+  if (level.ribbon && level.ribbon.got) return 1;
+  const n = level.hearts.length, got = level.hearts.filter(h => h.got).length;
+  return GLOOM_START + (GLOOM_HEARTS - GLOOM_START) * (n ? got / n : 0);
+}
+function updateColour() {
+  const target = colourTarget();
+  const step = level.bloom > 0 ? 1.25 / BLOOM_FRAMES : 0.012;
+  level.colour = level.colour < target ? Math.min(target, level.colour + step) : target;
+  if (level.bloom > 0) level.bloom--;
+}
+function updateFx() {
+  level.fx.forEach(f => { f.t++; });
+  level.fx = level.fx.filter(f => f.t < f.life);
+}
+
+// ---------- out of hearts: a nap with Gudetama ----------
+function startNap() {
+  state = 'nap'; napTimer = 0;
+  player.vx = 0; player.vy = 0;
+  clearInput();
+  sfx.nap();
+}
+function updateNap() {
+  napTimer++;
+  if (napTimer === Math.floor(NAP_FRAMES / 2)) {      // screen is fully pink: wake up at the checkpoint
+    const c = player.checkpoint;
+    player.x = c.x; player.y = c.y; player.vx = 0; player.vy = 0;
+    player.hearts = 3; player.invuln = 90;
+    // not at a pan? Gudetama is somehow already there anyway
+    const pan = level.pans.some(p => Math.abs(p.x - (c.x + player.w/2)) < 60);
+    const groundY = c.y + player.h + 4, row = Math.round(groundY / TILE);
+    const side = [58, -58].find(dx => solidAt(level, Math.floor((c.x + player.w/2 + dx) / TILE), row));
+    level.napBuddy = pan || side === undefined ? null : { x: c.x + player.w/2 + side, y: groundY, t: 150 };
+  }
+  if (napTimer >= NAP_FRAMES) { state = 'playing'; clearInput(); }
+}
+
 function hurt() {
   if (player.invuln > 0) return;
   player.hearts--;
   sfx.hit();
   player.invuln = 90;
-  if (player.hearts <= 0) player.hearts = 3; // gentle: never a hard game over
+  if (player.hearts <= 0) { startNap(); return; } // gentle: a nap with Gudetama, never a game over
   // respawn at checkpoint
   player.x = player.checkpoint.x;
   player.y = player.checkpoint.y;
@@ -1595,6 +1778,38 @@ function drawMovers(camx){
   });
 }
 
+// Gloomies are part of the grey world (drawn under the gloom overlay)
+function drawGloomies(camx) {
+  level.enemies.forEach(e=>{
+    const ex = e.x - camx;
+    if (e.alive) {
+      drawSprite(SPR_GLOOMIE, ex-2, e.y-2, 2, e.vx < 0);
+    } else if (e.pop > 0) {
+      // the grump is bopped out: a happy little white cloud floats away
+      const t = POOF_FRAMES - e.pop;
+      drawHappyCloud(ex + 14 + Math.sin(t / 6) * 3, e.y + 12 - t * 1.3, Math.min(1, e.pop / 20));
+    }
+  });
+}
+
+// The Gloom: desaturate everything drawn so far by (1 - level.colour). A grey
+// fill with the 'saturation' blend keeps each pixel's brightness and takes its
+// colour; its alpha is how much. Works through the high-DPI scale transform
+// (it is just a fillRect in game coordinates).
+function drawGloom() {
+  const a = 1 - level.colour;
+  if (a <= 0.005) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'saturation';
+  if (ctx.globalCompositeOperation !== 'saturation') { ctx.restore(); return; }   // unsupported: stay in colour
+  ctx.fillStyle = 'rgba(128,128,128,' + a.toFixed(3) + ')';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = 'rgba(214,210,224,' + (a * 0.18).toFixed(3) + ')';   // a soft grey haze
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.restore();
+}
+
 function drawEntities(camx) {
   // hearts
   level.hearts.forEach(h=>{
@@ -1610,17 +1825,7 @@ function drawEntities(camx) {
     const yy = s.y + Math.sin(s.bob)*4;
     drawSprite(SPR_STAR, s.x-camx-17.5, yy-17.5, 5, false);
   });
-  // enemies
-  level.enemies.forEach(e=>{
-    const ex = e.x - camx;
-    if (e.alive) {
-      drawSprite(SPR_GLOOMIE, ex-2, e.y-2, 2, e.vx < 0);
-    } else if (e.pop > 0) {
-      // the grump is bopped out: a happy little white cloud floats away
-      const t = POOF_FRAMES - e.pop;
-      drawHappyCloud(ex + 14 + Math.sin(t / 6) * 3, e.y + 12 - t * 1.3, Math.min(1, e.pop / 20));
-    }
-  });
+  drawStoryPickups(camx);
   // goal — the world's friend waiting beside Hello Kitty's red-bow balloon
   const g = level.goal;
   const gx = g.x - camx, feet = g.y + g.h;
@@ -1657,6 +1862,177 @@ function drawHappyCloud(x, y, alpha) {
   ctx.restore();
 }
 
+// ---------- story pickups (full colour: the Gloom can't touch them) ----------
+function drawStoryPickups(camx) {
+  const now = performance.now();
+  // Gudetama pans
+  level.pans.forEach(p => {
+    const x = p.x - camx;
+    if (x < -80 || x > VIEW_W + 80) return;
+    drawPan(x, p.y, p.active);
+    if (p.bubble > 0) {
+      ctx.save(); ctx.globalAlpha = Math.min(1, p.bubble / 12);
+      drawSpeechBubble(UI_TEXT[p.line ? 'panNap' : 'panMeh'][0], x, p.y - 40);
+      ctx.restore();
+    }
+  });
+  const b = level.napBuddy;
+  if (b && b.t > 0) {
+    ctx.save(); ctx.globalAlpha = Math.min(1, b.t / 20);
+    drawPan(b.x - camx, b.y, true);
+    if (b.t > 40) drawSpeechBubble(UI_TEXT.panMeh[0], b.x - camx, b.y - 40);
+    ctx.restore();
+  }
+  // the world's ribbon: a fluttering bow with sparkles
+  const r = level.ribbon;
+  if (r && !r.got) {
+    r.bob += 0.07;
+    const x = r.x - camx, y = r.y - 4 + Math.sin(r.bob) * 4;
+    const glow = ctx.createRadialGradient(x, y, 2, x, y, 30);
+    glow.addColorStop(0, 'rgba(255,255,255,0.85)'); glow.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, 30, 0, Math.PI*2); ctx.fill();
+    drawRibbonBow(x, y - 4, WORLDS[levelIndex].ribbon.color, 0.72);
+    drawSparkles(x, y, 24, now / 260, '#fff4b0');
+  }
+  // Kuromi's diary page
+  const d = level.diary;
+  if (d && !d.got) {
+    d.bob += 0.06;
+    const x = d.x - camx, y = d.y + Math.sin(d.bob) * 3;
+    drawDiaryIcon(x, y, 1, Math.sin(d.bob * 0.7) * 0.12);
+    drawSparkles(x, y, 20, now / 300, '#e2b8ff');
+  }
+}
+
+// four little twinkles circling (x, y)
+function drawSparkles(x, y, rad, t, color) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < 4; i++) {
+    const a = t + i * Math.PI / 2, k = 2 + Math.abs(Math.sin(t * 2 + i)) * 2;
+    const sx = x + Math.cos(a) * rad, sy = y + Math.sin(a) * rad * 0.8;
+    ctx.fillRect(sx - k/2, sy - 0.75, k, 1.5); ctx.fillRect(sx - 0.75, sy - k/2, 1.5, k);
+  }
+}
+
+// Gudetama asleep in a little frying pan, bottom-centre on (x, groundY)
+function drawPan(x, groundY, active) {
+  ctx.fillStyle = '#4a444c';
+  ctx.fillRect(x + 16, groundY - 9, 18, 5);                 // handle
+  ctx.beginPath(); ctx.ellipse(x, groundY - 5, 21, 6, 0, 0, Math.PI*2); ctx.fill();
+  drawCharacter('gudetama', 'idle', x, groundY - 5, 30);
+  ctx.fillStyle = '#6a6070';
+  ctx.beginPath(); ctx.ellipse(x, groundY - 3, 21, 3.5, 0, 0, Math.PI); ctx.fill();   // pan rim in front
+  if (active) {   // a little "z" drifting up: this pan is the checkpoint
+    const t = (performance.now() / 900) % 1;
+    ctx.save();
+    ctx.globalAlpha *= 1 - t;
+    ctx.fillStyle = '#7a6aa0'; ctx.font = 'bold 14px ' + FONT; ctx.textAlign = 'center';
+    ctx.fillText('z', x + 14 + t * 6, groundY - 34 - t * 16);
+    ctx.restore();
+  }
+}
+
+// small speech bubble whose tail points down at (x, bottomY)
+function drawSpeechBubble(text, x, bottomY) {
+  ctx.font = 'bold 15px ' + FONT;
+  const w = ctx.measureText(text).width + 18, h = 26;
+  const bx = Math.max(4, Math.min(VIEW_W - w - 4, x - w/2)), by = bottomY - h - 7;
+  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#b07a00'; ctx.lineWidth = 2;
+  roundRect(bx, by, w, h, 10); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - 5, by + h - 1); ctx.lineTo(x, bottomY); ctx.lineTo(x + 5, by + h - 1); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.fillRect(x - 4, by + h - 3, 8, 3);
+  ctx.fillStyle = '#7a5a20'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx + w/2, by + h/2 + 1);
+  ctx.textAlign = 'left';
+}
+
+// Kuromi's skull-heart doodle: a pink heart with a little white skull on it
+function drawSkullHeart(x, y, r) {
+  ctx.fillStyle = '#ff5fa6';
+  ctx.beginPath();
+  ctx.moveTo(x, y + r * 0.9);
+  ctx.bezierCurveTo(x - r * 1.3, y, x - r * 0.7, y - r * 1.1, x, y - r * 0.4);
+  ctx.bezierCurveTo(x + r * 0.7, y - r * 1.1, x + r * 1.3, y, x, y + r * 0.9);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(x, y - r * 0.1, r * 0.42, 0, Math.PI*2); ctx.fill();
+  ctx.fillRect(x - r * 0.24, y + r * 0.2, r * 0.48, r * 0.24);
+  ctx.fillStyle = '#2e2730';
+  ctx.fillRect(x - r * 0.24, y - r * 0.2, r * 0.17, r * 0.17);
+  ctx.fillRect(x + r * 0.07, y - r * 0.2, r * 0.17, r * 0.17);
+}
+
+// a small purple diary page (centre x, y), s = scale, rot = tilt in radians
+function drawDiaryIcon(x, y, s, rot) {
+  const w = 22 * s, h = 28 * s, f = 7 * s;
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(rot || 0);
+  ctx.fillStyle = '#efe0ff'; ctx.strokeStyle = '#6a2a8a'; ctx.lineWidth = Math.max(1.5, 2 * s);
+  ctx.beginPath();
+  ctx.moveTo(-w/2, -h/2); ctx.lineTo(w/2 - f, -h/2); ctx.lineTo(w/2, -h/2 + f); ctx.lineTo(w/2, h/2); ctx.lineTo(-w/2, h/2); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#b07ad8';
+  ctx.beginPath(); ctx.moveTo(w/2 - f, -h/2); ctx.lineTo(w/2 - f, -h/2 + f); ctx.lineTo(w/2, -h/2 + f); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#c9a6ea';
+  for (let i = 0; i < 3; i++) ctx.fillRect(-w/2 + 3*s, h/2 - (5 + i * 4) * s, w - 6*s, 1.2 * s);
+  drawSkullHeart(0, -h/2 + 9 * s, 5.5 * s);
+  ctx.restore();
+}
+
+// ribbon bloom rings + "Red Ribbon!" popups
+function drawFx(camx) {
+  const rainbow = ['#ff7a8a','#ffb36b','#ffe066','#8fdc7a','#7ab8ff','#8a7aff','#c07aff'];
+  level.fx.forEach(f => {
+    const k = f.t / f.life, x = f.x - camx;
+    ctx.save();
+    if (f.kind === 'bloom') {
+      ctx.globalAlpha = 1 - k;
+      rainbow.forEach((c, i) => {
+        ctx.strokeStyle = c; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.arc(x, f.y, Math.max(1, k * 520 - i * 7), 0, Math.PI*2); ctx.stroke();
+      });
+      for (let i = 0; i < 14; i++) {
+        const a = i / 14 * Math.PI * 2, d = 20 + k * 110;
+        ctx.fillStyle = rainbow[i % 7];
+        ctx.fillRect(x + Math.cos(a) * d - 3, f.y + Math.sin(a) * d - 3 - k * 20, 6, 6);
+      }
+    } else if (f.kind === 'text') {
+      ctx.globalAlpha = Math.min(1, (f.life - f.t) / 25);
+      const y = f.y - Math.min(40, f.t * 0.8);
+      const font = uiFont('ribbonGet');
+      const cx = Math.max(110, Math.min(VIEW_W - 110, x));
+      textPill(f.text, font, cx, y, 16, 38);
+      ctx.fillStyle = f.color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(f.text, cx, y + 1);
+    }
+    ctx.restore();
+  });
+}
+
+// out of hearts: soft pink, Marmar and Gudetama asleep, "Zzz… a nap with Gudetama"
+function drawNap() {
+  const a = Math.max(0, Math.min(1, napTimer / 14, (NAP_FRAMES - napTimer) / 14));
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.fillStyle = '#ffd9ef'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillStyle = '#ffeaf6';
+  ctx.beginPath(); ctx.ellipse(VIEW_W/2, 318, 230, 30, 0, 0, Math.PI*2); ctx.fill();
+  drawCharacter('marmar', 'sleep', VIEW_W/2 - 90, 322, 84);
+  drawPan(VIEW_W/2 + 80, 322, false);
+  drawCharacter('gudetama', 'sleep', VIEW_W/2 + 92, 318, 44);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#a23a78'; uiText('napLine', VIEW_W/2, 150);
+  ctx.fillStyle = '#9a7ac0'; ctx.font = 'bold 26px ' + FONT;
+  for (let i = 0; i < 3; i++) {
+    const t = (napTimer / 40 + i / 3) % 1;
+    ctx.globalAlpha = a * (1 - t);
+    ctx.fillText('z', VIEW_W/2 - 40 + i * 10 + t * 30, 236 - t * 50 - i * 6);
+  }
+  ctx.restore();
+  ctx.textAlign = 'left';
+}
+
 // On-screen height of each painted player sprite (the hitbox stays 24x32).
 // Chosen so Marmar's head and body read the same size in every pose: her ears
 // make the sprites very different widths (side ~43px, idle/jump ~73, float ~88).
@@ -1669,12 +2045,25 @@ function playerPose(p) {
   return p.vx !== 0 ? 'side' : 'idle';
 }
 
-function drawPlayer(camx) {
-  if (player.invuln > 0 && Math.floor(player.invuln/4)%2===0) return; // blink
+function drawPlayer(camx, noBlink) {
+  if (!noBlink && player.invuln > 0 && Math.floor(player.invuln/4)%2===0) return; // blink
   const px = player.x - camx;
   let py = player.y;
   // tiny walk bob
   if (player.vx !== 0 && player.onGround) py += Math.sin(player.walkAnim)*1.5;
+  // fluttering: a gentle sway and little puffs of air under the ears
+  if (player.fluttering) {
+    const t = performance.now();
+    py += Math.sin(t / 110) * 1.5;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    for (let i = 0; i < 2; i++) {
+      const k = ((t / 400) + i / 2) % 1;
+      ctx.globalAlpha = 1 - k;
+      ctx.beginPath(); ctx.arc(px + player.w/2 - 26 - k * 6, py + 14 + k * 18, 3 + k * 3, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px + player.w/2 + 26 + k * 6, py + 14 + k * 18, 3 + k * 3, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
   // painted art: feet on the hitbox bottom, centred on the hitbox (the ears may
   // overhang it sideways; the hitbox itself is unchanged)
   const art = charArtFrame('marmar', playerPose(player));
@@ -1686,10 +2075,23 @@ function drawPlayer(camx) {
   drawSprite(SPR_MARMAR, px-4, py, 2, player.facing < 0);   // pixel-grid fallback
 }
 
+// HUD layout: x positions of the diary icon, its count and the ribbon slot, and the
+// panel's right edge (they follow the score's width). Exposed for the tests.
+function hudLayout() {
+  ctx.font = 'bold 18px "Comic Sans MS", system-ui';
+  const diaryX = 168 + ctx.measureText('Score ' + totalScore).width + 22;
+  const countX = diaryX + 14;
+  let right = countX + ctx.measureText('x' + diaryCount()).width + 10;
+  const ribbonX = WORLDS[levelIndex].ribbon ? right + 22 : null;
+  if (ribbonX !== null) right = ribbonX + 30;
+  return { diaryX, countX, ribbonX, right };
+}
+
 function drawHUD() {
+  const hud = hudLayout();
   // panel
   ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  roundRect(8,8,250,40,12); ctx.fill();
+  roundRect(8,8,hud.right - 8,40,12); ctx.fill();
   // hearts
   for (let i=0;i<3;i++){
     const filled = i < player.hearts;
@@ -1703,6 +2105,16 @@ function drawHUD() {
   ctx.textBaseline = 'middle';
   ctx.fillText('x' + totalStars, 128, 30);
   ctx.fillText('Score ' + totalScore, 168, 30);
+  // Kuromi's diary pages found
+  drawDiaryIcon(hud.diaryX, 28, 0.85, -0.08);
+  ctx.fillStyle = '#7a3aa0';
+  ctx.fillText('x' + diaryCount(), hud.countX, 30);
+  // this world's ribbon: an empty outline until it is found
+  if (hud.ribbonX !== null) {
+    const rib = WORLDS[levelIndex].ribbon;
+    if (level.ribbon && level.ribbon.got) drawRibbonBow(hud.ribbonX, 26, rib.color, 0.62);
+    else drawRibbonBow(hud.ribbonX, 26, rib.color, 0.62, true);
+  }
 
   // level name
   ctx.fillStyle = 'rgba(255,255,255,0.65)';
@@ -1772,6 +2184,13 @@ const UI_TEXT = {
   againPrompt:  ['▶  Tap Jump or press ENTER to play again', 22],
   gudetama:     ['"…is it over? Can I go back to sleep."', 20],
   loading:      ['Loading…', 22],
+  ribbonGet:    ['{name} Ribbon!', 24],
+  flutterTip:   ['My ears feel lighter! Hold Jump to flutter!', 22],
+  diaryTotal:   ['Diary pages: {n}/{total}', 22],
+  diaryHeader:  ["Kuromi's secret diary", 18],
+  panMeh:       ['…meh.', 15],
+  panNap:       ['Five more minutes.', 15],
+  napLine:      ['Zzz… a nap with Gudetama', 32],
 };
 function uiFont(key, weight) { return (weight || 'bold') + ' ' + UI_TEXT[key][1] + 'px ' + FONT; }
 function uiText(key, x, y, weight) { ctx.font = uiFont(key, weight); ctx.fillText(UI_TEXT[key][0], x, y); }
@@ -1838,13 +2257,18 @@ function drawLoading(cx, cy) {
   ctx.globalAlpha = 1;
 }
 
-function drawWorldFrame() {
+// The grey world (sky, ground, movers, Gloomies) goes under the Gloom overlay;
+// Marmar, friends, Gudetama, pickups and the HUD are drawn on top in full colour.
+function drawWorldFrame(noBlink) {
   const camx = cameraX();
   drawBackground(camx);
   drawTiles(camx);
   drawMovers(camx);
+  drawGloomies(camx);
+  drawGloom();
   drawEntities(camx);
-  drawPlayer(camx);
+  drawPlayer(camx, noBlink);
+  drawFx(camx);
 }
 
 function drawLevelComplete() {
@@ -1864,24 +2288,37 @@ function drawLevelComplete() {
   ctx.fillStyle = '#a23a78';
   ctx.font = 'bold 22px ' + FONT;
   ctx.fillText(world.cheer, VIEW_W/2, 116);
-  let y = 290;
-  if (world.ribbon) {
+  let y = 286;
+  if (world.ribbon && progress.ribbons[levelIndex]) {
     const txt = UI_TEXT.ribbonFound[0].replace('{name}', world.ribbon.name);
     ctx.font = uiFont('ribbonFound');
     const w = ctx.measureText(txt).width;
     drawRibbonBow(VIEW_W/2 - w/2 - 30, y, world.ribbon.color, 0.8);
     ctx.fillStyle = '#7a3a6a';
     ctx.fillText(txt, VIEW_W/2 + 10, y);
-    y += 40;
+    y += 36;
+  }
+  if (levelIndex === FLUTTER_WORLD - 1) {    // the storm is over: Marmar's ears lift
+    ctx.font = uiFont('flutterTip');
+    const iw = charWidth('marmar', 'float', 34), gapX = 10;
+    ctx.font = uiFont('flutterTip');
+    const pwEst = ctx.measureText(UI_TEXT.flutterTip[0]).width + 32;
+    const left = VIEW_W/2 - (iw + gapX + pwEst) / 2;           // icon + gap + pill, centred as one
+    const cx = left + iw + gapX + pwEst/2;
+    textPill(UI_TEXT.flutterTip[0], uiFont('flutterTip'), cx, y, 16, 34);
+    drawCharacter('marmar', 'float', left + iw/2, y + 15, 34);
+    ctx.fillStyle = '#3f6fd0'; uiText('flutterTip', cx, y);
+    y += 38;
   }
   ctx.fillStyle = '#a23a78';
   ctx.font = 'bold 22px ' + FONT;
   ctx.fillText('Score: ' + totalScore + '    Stars: ' + totalStars, VIEW_W/2, y);
   if (!inputLocked()) {
     const key = levelIndex < LEVELS.length-1 ? 'nextPrompt' : 'finalePrompt';
-    textPill(UI_TEXT[key][0], uiFont(key), VIEW_W/2, 390, 22, 44);
+    const py = Math.max(390, y + 46);
+    textPill(UI_TEXT[key][0], uiFont(key), VIEW_W/2, py, 22, 44);
     ctx.globalAlpha = pulse();
-    ctx.fillStyle = '#ff3d96'; uiText(key, VIEW_W/2, 390);
+    ctx.fillStyle = '#ff3d96'; uiText(key, VIEW_W/2, py);
     ctx.globalAlpha = 1;
   }
   ctx.textAlign='left';
@@ -1895,19 +2332,27 @@ function drawWin() {
   drawProp('confetti');
   ctx.textAlign='center';
   ctx.textBaseline = 'middle';
-  drawCharacter('kuromi', 'happy', VIEW_W/2-140, 290, 90);
-  drawCharacter('marmar', 'cheer', VIEW_W/2, 290, 110);
-  drawCharacter('hellokitty', 'happy', VIEW_W/2+140, 290, 90, { flip: true });
-  ctx.fillStyle = '#ff3d96'; uiText('winTitle', VIEW_W/2, 66);
-  ctx.fillStyle = '#a23a78'; uiText('winSubtitle', VIEW_W/2, 112);
+  drawCharacter('kuromi', 'happy', VIEW_W/2-140, 272, 86);
+  drawCharacter('marmar', 'cheer', VIEW_W/2, 272, 104);
+  drawCharacter('hellokitty', 'happy', VIEW_W/2+140, 272, 86, { flip: true });
+  ctx.fillStyle = '#ff3d96'; uiText('winTitle', VIEW_W/2, 62);
+  ctx.fillStyle = '#a23a78'; uiText('winSubtitle', VIEW_W/2, 106);
   const score = 'Final Score: ' + totalScore + '   Stars: ' + totalStars;
-  textPill(score, 'bold 22px ' + FONT, VIEW_W/2, 326, 18, 36);
+  textPill(score, 'bold 22px ' + FONT, VIEW_W/2, 300, 18, 34);
   ctx.fillStyle = '#a23a78'; ctx.font = 'bold 22px ' + FONT;
-  ctx.fillText(score, VIEW_W/2, 326);
+  ctx.fillText(score, VIEW_W/2, 300);
+  // Kuromi's diary pages found this run
+  const n = diaryCount();
+  const diary = UI_TEXT.diaryTotal[0].replace('{n}', n).replace('{total}', DIARY_TOTAL) +
+                (n >= DIARY_TOTAL ? ' 💜' : '');
+  const dw = textPill(diary, uiFont('diaryTotal'), VIEW_W/2 + 14, 340, 18, 34);
+  drawDiaryIcon(VIEW_W/2 + 14 - dw/2 + 4, 340, 0.85, -0.1);
+  ctx.fillStyle = '#7a3aa0'; ctx.font = uiFont('diaryTotal');
+  ctx.fillText(diary, VIEW_W/2 + 14, 340);
   if (!inputLocked()) {
-    textPill(UI_TEXT.againPrompt[0], uiFont('againPrompt'), VIEW_W/2, 374, 20, 42);
+    textPill(UI_TEXT.againPrompt[0], uiFont('againPrompt'), VIEW_W/2, 386, 20, 40);
     ctx.globalAlpha = pulse();
-    ctx.fillStyle = '#ff3d96'; uiText('againPrompt', VIEW_W/2, 374);
+    ctx.fillStyle = '#ff3d96'; uiText('againPrompt', VIEW_W/2, 386);
     ctx.globalAlpha = 1;
   }
   // after the credits...
@@ -1932,8 +2377,9 @@ const SCENE_LAYOUT = {
   talk: { size: 24, width: 632, maxLines: 4, box: { x: 12, y: 300, w: 776, h: 172 }, textX: 140 },
   note: { size: 24, width: 662, maxLines: 4, box: { x: 12, y: 300, w: 776, h: 172 }, textX: 110 },
   book: { size: 24, width: 720, maxLines: 2, box: { x: 30, y: 398, w: 740, h: 74 } },
+  diary: { size: 24, width: 600, maxLines: 4, box: { x: 70, y: 62, w: 660, h: 356 }, textX: 120 },
 };
-const STAGE_Y = { talk: 298, note: 298, book: 396 };
+const STAGE_Y = { talk: 298, note: 298, book: 396, diary: 396 };
 
 function sceneFont(size) { return 'bold ' + size + 'px ' + FONT; }
 
@@ -2127,11 +2573,16 @@ function drawProp(p, stageY) {
 }
 
 // A rainbow ribbon tied in a bow, centred on (x, y).
-function drawRibbonBow(x, y, color, s) {
+// outline: an empty dashed slot in that colour (the HUD before the ribbon is found)
+function drawRibbonBow(x, y, color, s, outline) {
   s = s || 1;
-  const sway = Math.sin(performance.now() / 300) * 2 * s;
+  const sway = outline ? 0 : Math.sin(performance.now() / 300) * 2 * s;
   ctx.save();
   ctx.fillStyle = color; ctx.strokeStyle = 'rgba(46,39,48,0.55)'; ctx.lineWidth = 2;
+  if (outline) {
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.strokeStyle = color; ctx.lineWidth = 1.8;
+    if (ctx.setLineDash) ctx.setLineDash([3, 2]);
+  }
   // tails
   ctx.beginPath(); ctx.moveTo(x - 4*s, y); ctx.lineTo(x - 16*s + sway, y + 34*s); ctx.lineTo(x - 6*s + sway, y + 30*s); ctx.lineTo(x + 1*s, y + 4*s); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x + 4*s, y); ctx.lineTo(x + 16*s - sway, y + 34*s); ctx.lineTo(x + 6*s - sway, y + 30*s); ctx.lineTo(x - 1*s, y + 4*s); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -2142,7 +2593,7 @@ function drawRibbonBow(x, y, color, s) {
   ctx.beginPath(); ctx.ellipse(x - 17*s, y - 7*s, 7*s, 3*s, -0.35, 0, Math.PI*2); ctx.fill();
   ctx.beginPath(); ctx.ellipse(x + 13*s, y - 7*s, 7*s, 3*s, 0.35, 0, Math.PI*2); ctx.fill();
   // knot
-  ctx.fillStyle = color;
+  if (!outline) ctx.fillStyle = color;
   ctx.beginPath(); ctx.arc(x, y - 3*s, 6*s, 0, Math.PI*2); ctx.fill(); ctx.stroke();
   ctx.restore();
 }
@@ -2157,9 +2608,64 @@ function drawEnvelope(x, y, s) {
   ctx.fillStyle = '#ff5fa6'; ctx.beginPath(); ctx.arc(x, y + h*0.1, 3*s, 0, Math.PI*2); ctx.fill();
 }
 
+// A page of Kuromi's diary: lined purple paper over the paused level (or over
+// def.bg for the bonus page), with her skull-heart doodle.
+function drawDiaryPage(sc, page) {
+  const L = SCENE_LAYOUT.diary, b = L.box;
+  if (sc.def.overlay && level) {
+    drawWorldFrame(true);           // Marmar stays visible behind the page (no hurt-blink)
+    ctx.fillStyle = 'rgba(52,26,72,0.5)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  } else {
+    drawSceneBackdrop(sc.def.bg, false, STAGE_Y.diary);
+    (sc.def.props || []).forEach(p => drawProp(p, STAGE_Y.diary));
+  }
+  ctx.save();
+  ctx.translate(VIEW_W/2, b.y + b.h/2); ctx.rotate(-0.012); ctx.translate(-VIEW_W/2, -(b.y + b.h/2));
+  ctx.fillStyle = 'rgba(40,16,60,0.3)';
+  roundRect(b.x + 6, b.y + 8, b.w, b.h, 14); ctx.fill();
+  ctx.fillStyle = '#f7efff';
+  roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill();
+  ctx.strokeStyle = '#7a3fa0'; ctx.lineWidth = 4; ctx.stroke();
+  // ruled lines + margin
+  ctx.fillStyle = '#e0cdf5';
+  for (let ly = b.y + 166; ly < b.y + b.h - 20; ly += 40) ctx.fillRect(b.x + 24, ly, b.w - 48, 2);
+  ctx.fillStyle = '#ffb3d4'; ctx.fillRect(L.textX - 18, b.y + 14, 2, b.h - 28);
+  // spiral binding
+  ctx.strokeStyle = '#6a2a8a'; ctx.lineWidth = 3;
+  for (let i = 0; i < 9; i++) {
+    const rx = b.x + 50 + i * 70;
+    ctx.beginPath(); ctx.ellipse(rx, b.y, 6, 11, 0, 0, Math.PI*2); ctx.stroke();
+  }
+  // header + title
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#9a6ac0'; ctx.font = 'italic ' + uiFont('diaryHeader');
+  ctx.fillText(UI_TEXT.diaryHeader[0], L.textX, b.y + 40);
+  ctx.fillStyle = page.bonus ? '#d0307a' : '#6a2a8a'; ctx.font = sceneFont(30);
+  ctx.fillText(page.name, L.textX, b.y + 84);
+  drawSkullHeart(b.x + b.w - 64, b.y + 66, 24);
+  if (page.bonus) { drawSkullHeart(b.x + b.w - 112, b.y + 48, 12); drawSkullHeart(b.x + b.w - 30, b.y + 108, 10); }
+  // the words, typed out
+  const font = sceneFont(L.size);
+  const text = page.text;
+  const lines = revealLines(wrapLines(text, L.width, font), Math.floor(sc.shown));
+  ctx.fillStyle = '#4a2060'; ctx.font = font;
+  lines.forEach((ln, i) => ctx.fillText(ln, L.textX, b.y + 148 + i * 40));
+  ctx.restore();
+  // Kuromi peeking in at one bottom corner, Marmar reading along at the other
+  // (the camera keeps Marmar mid-screen, under the page, so she shows here too)
+  drawCharacter('kuromi', page.bonus ? 'happy' : 'side', b.x + b.w + 6, b.y + b.h + 10, 84, { flip: true });
+  drawCharacter('marmar', page.bonus ? 'happy' : 'idle', b.x - 4, b.y + b.h + 10, 70);
+  if (sc.shown >= text.length && Math.floor(performance.now()/350) % 2 === 0) {
+    ctx.fillStyle = '#9b3f91';
+    const ax = b.x + b.w - 70, ay = b.y + b.h - 28;
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + 14, ay); ctx.lineTo(ax + 7, ay + 9); ctx.closePath(); ctx.fill();
+  }
+}
+
 function drawScene() {
   const sc = scene, def = sc.def, page = sc.pages[sc.idx];
   const kind = page.kind;
+  if (kind === 'diary') { drawDiaryPage(sc, page); drawSceneChrome(sc); return; }
   const L = SCENE_LAYOUT[kind];
   const stageY = STAGE_Y[kind];
   const bg = page.bg !== undefined ? page.bg : (def.bg !== undefined ? def.bg : levelIndex);
@@ -2223,14 +2729,19 @@ function drawScene() {
       ctx.beginPath(); ctx.moveTo(b.x + b.w - 30, b.y + b.h - 22); ctx.lineTo(b.x + b.w - 16, b.y + b.h - 22); ctx.lineTo(b.x + b.w - 23, b.y + b.h - 13); ctx.closePath(); ctx.fill();
     }
   }
+  drawSceneChrome(sc);
+}
 
-  // page dots
-  ctx.fillStyle = '#ff69b8';
-  sc.pages.forEach((_, i) => {
-    ctx.globalAlpha = i === sc.idx ? 1 : 0.45;
-    ctx.beginPath(); ctx.arc(20 + i*14, 22, 4, 0, Math.PI*2); ctx.fill();
-  });
-  ctx.globalAlpha = 1;
+// page dots (when there is more than one page) and the Skip box
+function drawSceneChrome(sc) {
+  if (sc.pages.length > 1) {
+    ctx.fillStyle = '#ff69b8';
+    sc.pages.forEach((_, i) => {
+      ctx.globalAlpha = i === sc.idx ? 1 : 0.45;
+      ctx.beginPath(); ctx.arc(20 + i*14, 22, 4, 0, Math.PI*2); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
 
   // skip affordance
   const s = SKIP_BOX;
@@ -2281,10 +2792,13 @@ function frame() {
     if (state === 'playing') updateMovers();   // update may have changed state
   } else if (state === 'scene') {
     updateScene();
+  } else if (state === 'nap') {
+    updateNap();
   }
   if (state === 'start' && artReady()) { publishArt(); if (pendingStart) beginGame(); }
   if (state === 'start') drawStartScreen();
   else if (state === 'playing') { drawWorldFrame(); drawHUD(); }
+  else if (state === 'nap') { drawWorldFrame(); drawHUD(); drawNap(); }
   else if (state === 'scene') drawScene();
   else if (state === 'levelcomplete') drawLevelComplete();
   else if (state === 'win') drawWin();
@@ -2301,6 +2815,11 @@ window.__game = {
   get musicOn() { return musicOn; },
   get inputLocked() { return inputLocked(); },
   get artLoad() { return { ...artLoad }; },
+  get progress() { return progress; },
+  get worldColour() { return level ? level.colour : null; },
+  get napTimer() { return napTimer; },
+  colourTarget, flutterEnabled, diaryCount, hudLayout, DIARY_TOTAL, FLUTTER_WORLD, FLUTTER_FALL,
+  GLOOM_START, GLOOM_HEARTS, BLOOM_FRAMES, NAP_FRAMES, PAN_BUBBLE_FRAMES,
   player, SCENES, WORLDS, LEVELS, CHARS, CHAR_ART, CHAR_POSES, SPRITE_MANIFEST, SCENE_LAYOUT, SKIP_BOX, UI_TEXT,
   STAGE_Y, PLAYER_ART_H, PLAYER_ART_H_DEFAULT, playerPose, charArtFrame, charWidth, charDrawHeight,
   get renderScale() { return renderScale; },

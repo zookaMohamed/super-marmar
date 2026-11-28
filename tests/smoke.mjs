@@ -40,12 +40,15 @@ const CHAR_W = 0.55;   // measureText approximation: width ≈ 0.55 * fontSize *
 function fontSize(font) { const m = /(\d+(?:\.\d+)?)px/.exec(font || ''); return m ? +m[1] : 10; }
 function approxWidth(text, size) { return CHAR_W * size * [...text].length; }
 
-function makeCtx(calls) {
+function makeCtx(calls, opts = {}) {
   const props = { font: '10px sans-serif', globalAlpha: 1 };
   const special = {
     setTransform: (...a) => calls.push(['setTransform', ...a]),
     scale: (...a) => calls.push(['scale', ...a]),
     drawImage: (img, ...a) => calls.push(['drawImage', img && img.src, ...a]),
+    setLineDash: (a) => calls.push(['setLineDash', a]),
+    fillText: (t, ...a) => calls.push(['fillText', String(t), ...a]),
+    fillRect: (...a) => calls.push(['fillRect', props.globalCompositeOperation || 'source-over', String(props.fillStyle), ...a]),
     measureText: (t) => ({ width: approxWidth(String(t), fontSize(props.font)) }),
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} }),
@@ -56,7 +59,10 @@ function makeCtx(calls) {
       if (k in props) return props[k];
       return () => {};           // every other ctx method is a no-op
     },
-    set(_, k, v) { props[k] = v; return true; },
+    set(_, k, v) {
+      if (k === 'globalCompositeOperation' && opts.noSaturation && v === 'saturation') return true;   // like a browser without it
+      props[k] = v; return true;
+    },
   });
 }
 
@@ -102,12 +108,12 @@ function settleImages(images, mode) {
 
 // canvas shown at `cssW` CSS px wide (default: half size, 400x240) with a 4px
 // border, at page offset (10, 20); dpr = window.devicePixelRatio
-function boot({ art = 'load', cssW = 400, dpr } = {}) {
+function boot({ art = 'load', cssW = 400, dpr, noSaturation = false } = {}) {
   let now = 0;
   const images = [];
   const calls = [];
   let rafQueue = [];
-  const ctx = makeCtx(calls);
+  const ctx = makeCtx(calls, { noSaturation });
   const cssH = cssW * 480 / 800;
   const canvas = makeTarget({
     width: 800, height: 480, style: {},
@@ -161,6 +167,12 @@ function boot({ art = 'load', cssW = 400, dpr } = {}) {
       const ev = { clientX: 10 + 4 + x * k, clientY: 20 + 4 + y * k, pointerId: 1, preventDefault() {} };
       canvas.dispatch('pointerdown', ev);
     },
+    holdJumpButton(down) {
+      const b = buttons.find(b => b.dataset.control === 'jump');
+      b.dispatch(down ? 'pointerdown' : 'pointerup', { pointerId: 3, preventDefault() {} });
+    },
+    hold(code, down) { win.dispatch(down ? 'keydown' : 'keyup', { code, repeat: false, preventDefault() {} }); },
+    texts() { return calls.filter(c => c[0] === 'fillText').map(c => c[1]); },
     pressJumpButton() {
       const b = buttons.find(b => b.dataset.control === 'jump');
       const ev = { pointerId: 2, preventDefault() {} };
@@ -343,10 +355,12 @@ section('gloomies, hearts, music');
   check(!e2.alive && e2.pop > 0, 'stomp bops the gloomie');
   t.frame(60);
   check(e2.pop === 0, 'happy cloud finishes');
-  // last heart lost: hearts refill to 3, no game over
+  // last heart lost: a nap with Gudetama, then hearts refill to 3, no game over
   p.hearts = 1; p.invuln = 0; p.y = 480 + 200; p.vy = 0;
   t.frame();
-  check(p.hearts === 3 && t.game.state === 'playing', 'out of hearts refills to 3, still playing (hearts ' + p.hearts + ', ' + t.game.state + ')');
+  check(t.game.state === 'nap', 'out of hearts → nap (got ' + t.game.state + ')');
+  t.frame(t.game.NAP_FRAMES + 1);
+  check(p.hearts === 3 && t.game.state === 'playing', 'after the nap: 3 hearts, still playing (hearts ' + p.hearts + ', ' + t.game.state + ')');
   // M toggles music, key repeat doesn't
   const m0 = t.game.musicOn;
   t.key('KeyM');
@@ -372,10 +386,26 @@ section('levels + physics identical to main');
       return src.slice(i, j + end.length);
     };
     const same = (label, a, b) => check(a !== null && a === b, label + ' differs from main');
-    same('LEVELS', block(orig, 'const LEVELS = [', '\n];'), block(html, 'const LEVELS = [', '\n];'));
+    // LEVELS: every original field of every level is unchanged; only the new
+    // story fields (ribbon, diary, pans) may be added
+    const evalLevels = (src) => {
+      const b = block(src, 'const LEVELS = [', '\n];');
+      return b && vm.runInNewContext('(' + b.slice('const LEVELS = '.length, -1) + ')');
+    };
+    const mainLv = evalLevels(orig), curLv = evalLevels(html);
+    check(!!mainLv && !!curLv && mainLv.length === curLv.length, 'LEVELS: same number of levels as main');
+    const NEW_FIELDS = ['ribbon', 'diary', 'pans'];
+    (mainLv || []).forEach((m, i) => {
+      const c = curLv[i] || {};
+      for (const k of Object.keys(m)) check(JSON.stringify(m[k]) === JSON.stringify(c[k]), `LEVELS[${i}].${k} differs from main`);
+      for (const k of Object.keys(c)) check(k in m || NEW_FIELDS.includes(k), `LEVELS[${i}].${k}: unexpected new field`);
+    });
     same('physics constants', block(orig, 'const GRAVITY', 'const STOMP_BOUNCE = -11;'), block(html, 'const GRAVITY', 'const STOMP_BOUNCE = -11;'));
     same('tile constants', block(orig, 'const VIEW_W', 'const GROUND_TOP = 10;'), block(html, 'const VIEW_W', 'const GROUND_TOP = 10;'));
-    for (const fn of ['buildLevel', 'solidAt', 'resolveAxis', 'updateMovers', 'collideMovers', 'hurt', 'cameraX']) {
+    // hurt() changed on purpose (out of hearts → nap); its other behaviour is
+    // checked in 'hurt + nap + Gudetama pans'. update() gained Ear Flutter, which is
+    // checked to be off (identical physics) before world 4 in 'ear flutter'.
+    for (const fn of ['buildLevel', 'solidAt', 'resolveAxis', 'updateMovers', 'collideMovers', 'cameraX']) {
       same('function ' + fn, block(orig, 'function ' + fn + '(', '\n}\n'), block(html, 'function ' + fn + '(', '\n}\n'));
     }
     console.log('  LEVELS, constants and physics functions match main');
@@ -420,6 +450,7 @@ section('on-screen text');
       (p.cast || sc.cast || []).forEach(c => check(!!CHARS[c.who], `${id}[${i}]: unknown cast ${c.who}`));
     });
   }
+  for (const [id, sc] of Object.entries(SCENES)) sc.pages.forEach((p, i) => { if (p.name) checkLine(`${id}[${i}].name`, p.name, 30, 560); });
   WORLDS.forEach((w, i) => {
     checkLine(`WORLDS[${i}].banner`, w.banner + ' 💖', 22, VIEW_W - 80);
     checkLine(`WORLDS[${i}].cheer`, w.cheer, 22, VIEW_W - 40);
@@ -473,7 +504,8 @@ function usedPoses(game) {
   }));
   // menus (drawStartScreen / drawLevelComplete / drawWin) and the player
   [['marmar','happy'], ['hellokitty','wave'], ['marmar','cheer'], ['kuromi','happy'], ['hellokitty','happy'],
-   ['gudetama','sleep'], ['marmar','idle'], ['marmar','side'], ['marmar','jump'], ['marmar','float']]
+   ['gudetama','sleep'], ['marmar','idle'], ['marmar','side'], ['marmar','jump'], ['marmar','float'],
+   ['gudetama','idle'], ['marmar','sleep'], ['kuromi','side']]      // pans, nap, diary pages
     .forEach(([w, p]) => add(w, p, 'menus/player'));
   return used;
 }
@@ -701,6 +733,465 @@ section('high-DPI backing store');
   const r = boot({ cssW: 880, dpr: 2 });
   r.frame(2);
   check(r.canvas.width === 1600, 'retina 880px @2x → 2x backing');
+}
+
+// ---------- story gameplay (ribbons, grey to colour, diary, Gudetama, flutter) ----------
+// Boot and play into world i (index), skipping scenes; returns the harness.
+function gotoWorld(i, opts) {
+  const t = boot(opts);
+  t.frame(); t.key('Enter'); t.frame();
+  for (let w = 0; ; w++) {
+    let guard = 0;
+    while (t.game.state === 'scene' && guard++ < 20) { t.key('Escape'); t.frame(); }
+    if (w === i) break;
+    t.teleportToGoal(); t.frame();
+    while (t.game.state === 'scene') { t.key('Escape'); t.frame(); }
+    t.frame(framesFor(t.game.LOCK_SCREEN_MS));
+    t.key('Enter'); t.frame();
+  }
+  if (t.label() !== 'playing:' + i) throw new Error('gotoWorld(' + i + ') ended in ' + t.label());
+  t.frame(2);
+  return t;
+}
+const TILE_PX = 40;
+const centreOn = (p, x, y) => { p.x = x - p.w / 2; p.y = y - p.h / 2; };
+
+section('story pickups: placement + reachability');
+{
+  const { LEVELS, WORLDS } = boot().game;
+  LEVELS.forEach((L, li) => {
+    const where = `LEVELS[${li}] (${L.name})`;
+    const gap = (c) => L.gaps.some(([s, n]) => c >= s && c < s + n);
+    // standable segments: ground runs, platforms, movers (x-movers over their whole
+    // travel; y-movers as a lift: one segment per row it passes, linked together)
+    const segs = [];
+    for (let c = 0; c < L.width; c++) {
+      if (gap(c)) continue;
+      const last = segs[segs.length - 1];
+      if (last && last.row === 10 && last.c1 === c - 1) last.c1 = c; else segs.push({ row: 10, c0: c, c1: c });
+    }
+    L.platforms.forEach(([c, r, n]) => segs.push({ row: r, c0: c, c1: c + n - 1 }));
+    L.movers.forEach(([c, r, n, axis, range]) => {
+      if (axis === 'x') segs.push({ row: r, c0: c - range, c1: c + n - 1 + range });
+      else { const lift = []; for (let k = r - range; k <= r + range; k++) { const sg = { row: k, c0: c, c1: c + n - 1 }; segs.push(sg); lift.push(sg); }
+             lift.forEach(a => { a.lift = lift; }); }
+    });
+    const hgap = (a, b) => Math.max(0, b.c0 - a.c1 - 1, a.c0 - b.c1 - 1);
+    // a jump rises ≤ 3 tiles (~123px) and carries ~4 tiles; a full 3-tile rise only over a short gap
+    const canJump = (a, b) => { const rise = a.row - b.row, g = hgap(a, b); return rise <= 3 && g <= (rise >= 3 ? 2 : 4); };
+    const start = segs.find(sg => sg.row === 10 && L.start[0] >= sg.c0 && L.start[0] <= sg.c1);
+    const seen = new Set([start]), todo = [start];
+    while (todo.length) {
+      const a = todo.pop();
+      for (const b of segs.concat(a.lift || [])) if (!seen.has(b) && (canJump(a, b) || (a.lift && a.lift.includes(b)))) { seen.add(b); todo.push(b); }
+    }
+    const reachable = [...seen];
+    const solid = (c, r) => (r >= 10 && r <= 11 && !gap(c)) || L.platforms.some(([pc, pr, n]) => pr === r && c >= pc && c < pc + n);
+    const inPatrol = (c, margin) => L.enemies.some(([ec, , range]) => c >= ec - range - margin && c <= ec + range + 1 + margin);
+    // an item at (c, r) floating 1..3 tiles above a reachable surface
+    const reachItem = (c, r) => reachable.some(sg => c >= sg.c0 - 1 && c <= sg.c1 + 1 && sg.row - r >= 1 && sg.row - r <= 3);
+
+    const ribbon = WORLDS[li].ribbon;
+    if (ribbon) {
+      check(Array.isArray(L.ribbon), `${where}: has a ribbon pickup`);
+      if (L.ribbon) {
+        const [c, r] = L.ribbon;
+        check(r === 9 && !gap(c) && solid(c, 10), `${where}: ribbon sits on the ground path, not over a gap (${c},${r})`);
+        check(c < L.goal[0] && L.goal[0] - c <= 10, `${where}: ribbon within the last 10 tiles before the goal (col ${c}, goal ${L.goal[0]})`);
+        check(!inPatrol(c, 0), `${where}: ribbon not inside a Gloomie's patrol`);
+        check(reachable.some(sg => sg.row === 10 && c >= sg.c0 && c <= sg.c1), `${where}: ribbon on reachable ground`);
+      }
+    } else {
+      check(!L.ribbon, `${where}: no ribbon pickup in the castle (Kuromi gives violet)`);
+    }
+    check(Array.isArray(L.diary), `${where}: has a diary page`);
+    if (L.diary) {
+      const [c, r] = L.diary;
+      check(!solid(c, r), `${where}: diary page not inside a block`);
+      check(reachItem(c, r), `${where}: diary page (${c},${r}) is ≤3 tiles above a reachable surface`);
+      check(r <= 5, `${where}: diary page is somewhere high (row ${r})`);
+    }
+    check(Array.isArray(L.pans) && L.pans.length === 2, `${where}: two Gudetama pans`);
+    (L.pans || []).forEach(([c, r], k) => {
+      check(r === 10 && solid(c, 10) && solid(c - 1, 10) && solid(c + 1, 10), `${where}: pan ${k} on solid ground away from gap edges (col ${c})`);
+      check(!inPatrol(c, 1), `${where}: pan ${k} clear of Gloomie patrols (col ${c})`);
+      check(reachable.some(sg => sg.row === 10 && c >= sg.c0 && c <= sg.c1), `${where}: pan ${k} on reachable ground`);
+      check(c > L.start[0] + 3 && c < L.goal[0] - 3, `${where}: pan ${k} mid-level`);
+    });
+  });
+  console.log('  ribbons on the ground path, diary pages reachable, pans on safe ground');
+}
+
+section('ribbon pickup → bloom → results say "found"');
+{
+  const t = gotoWorld(0);
+  const g = t.game, p = g.player, r = g.level.ribbon;
+  check(!!r && !r.got, 'world 1 has an uncollected ribbon');
+  // backstop: reaching the goal without it (only possible by teleport) collects it there
+  const t0 = gotoWorld(0);
+  t0.teleportToGoal(); t0.frame();
+  check(t0.game.level.ribbon.got && t0.game.level.ribbon.viaGoal && t0.game.worldColour === 1, 'goal backstop collects a missed ribbon (full colour)');
+  t0.key('Escape'); t0.frame(3);
+  check(t0.label() === 'levelcomplete:0' && t0.texts().includes('Red Ribbon found!'), 'results then say it was found');
+  // any height in its column catches it (even far above the screen top)
+  centreOn(p, r.x, -60); p.vy = 0; p.invuln = 60;
+  t.frame();
+  check(r.got && !r.viaGoal && g.progress.ribbons[0] === true, 'ribbon collected (even high above it)');
+  check(g.level.fx.some(f => f.kind === 'bloom') && g.level.fx.some(f => f.kind === 'text' && f.text === 'Red Ribbon!'), 'bloom ring + "Red Ribbon!" popup');
+  t.frame(g.BLOOM_FRAMES + 5);
+  check(g.worldColour === 1, 'world blooms to full colour (got ' + g.worldColour + ')');
+  t.teleportToGoal(); t.frame(); t.key('Escape'); t.frame(3);
+  check(t.label() === 'levelcomplete:0', 'results');
+  check(t.texts().includes('Red Ribbon found!'), 'results screen says "Red Ribbon found!"');
+}
+
+section('grey to colour');
+{
+  const t = gotoWorld(0);
+  const g = t.game, hearts = g.level.hearts;
+  check(Math.abs(g.worldColour - g.GLOOM_START) < 1e-9 && g.GLOOM_START <= 0.2, 'world starts ~85% grey (colour ' + g.worldColour + ')');
+  const satFill = () => t.calls.filter(c => c[0] === 'fillRect' && c[1] === 'saturation');
+  g.player.invuln = 0;                     // not blinking, so Marmar is drawn this frame
+  t.calls.length = 0; t.frame();
+  const sat = satFill();
+  check(sat.length === 1 && /rgba\(128,128,128,0\.850\)/.test(sat[0][2]), 'one saturation overlay at alpha 0.85 (got ' + (sat[0] && sat[0][2]) + ')');
+  // order: world + Gloomies under the overlay, Marmar/friend/HUD over it
+  const idx = (pred) => t.calls.findIndex(pred);
+  const iSat = idx(c => c[0] === 'fillRect' && c[1] === 'saturation');
+  const iMarmar = idx(c => c[0] === 'drawImage' && /marmar_/.test(c[1]));
+  const iFriend = idx(c => c[0] === 'drawImage' && /mymelody_/.test(c[1]));
+  const iGloomie = t.calls.findIndex(c => c[0] === 'fillRect' && c[2] === '#bdb7c9');   // Gloomie cloud grey
+  const iHud = idx(c => c[0] === 'fillText' && /^Score /.test(c[1]));
+  check(iSat > 0 && iMarmar > iSat && iHud > iSat, 'Marmar and the HUD are drawn after (over) the Gloom');
+  check(iFriend === -1 || iFriend > iSat, 'the goal friend is drawn in full colour');
+  check(iGloomie === -1 || iGloomie < iSat, 'Gloomies are under the Gloom');
+  // half the hearts → halfway to 70%
+  const half = Math.floor(hearts.length / 2);
+  for (let k = 0; k < half; k++) hearts[k].got = true;
+  const want = g.GLOOM_START + (g.GLOOM_HEARTS - g.GLOOM_START) * half / hearts.length;
+  check(Math.abs(g.colourTarget() - want) < 1e-9, `target with ${half}/${hearts.length} hearts = ${want.toFixed(3)}`);
+  t.frame(60);
+  check(Math.abs(g.worldColour - want) < 1e-9, 'displayed colour eases to it (' + g.worldColour.toFixed(3) + ')');
+  hearts.forEach(h => { h.got = true; });
+  t.frame(60);
+  check(Math.abs(g.worldColour - g.GLOOM_HEARTS) < 1e-9 && g.GLOOM_HEARTS >= 0.55 && g.GLOOM_HEARTS <= 0.65, 'every heart → ~60% colour, no more');
+  // ribbon → full colour, no overlay at all
+  const r = g.level.ribbon, p = g.player;
+  centreOn(p, r.x, r.y); p.invuln = 60; t.frame(g.BLOOM_FRAMES + 2);
+  check(g.worldColour === 1, 'ribbon → 100% colour');
+  t.calls.length = 0; t.frame();
+  check(satFill().length === 0, 'full colour: no saturation overlay drawn');
+  // castle: hearts restore up to 70%, no ribbon
+  const c = gotoWorld(4);
+  c.game.level.hearts.forEach(h => { h.got = true; });
+  c.frame(80);
+  check(c.game.level.ribbon === null && Math.abs(c.game.worldColour - c.game.GLOOM_HEARTS) < 1e-9, 'castle: no ribbon, hearts restore up to 60%');
+  // a browser without the 'saturation' blend: no overlay at all (the world just stays in colour)
+  const ns = gotoWorld(0, { noSaturation: true });
+  ns.calls.length = 0; ns.frame();
+  check(!ns.calls.some(c => c[0] === 'fillRect' && /^rgba\((128,128,128|214,210,224),/.test(c[2])), 'saturation unsupported → overlay skipped (no grey fill over the world)');
+  // drawn through the 2x high-DPI transform too
+  const hd = gotoWorld(0, { cssW: 472, dpr: 3 });
+  hd.calls.length = 0; hd.frame();
+  check(hd.game.renderScale === 2 && hd.calls.some(c => c[0] === 'fillRect' && c[1] === 'saturation' && c[3] === 0 && c[4] === 0 && c[5] === 800 && c[6] === 480),
+    'overlay covers the 800x480 game area under the 2x transform');
+}
+
+section('diary page: popup pauses the level, resumes exactly');
+{
+  const t = gotoWorld(1);
+  const g = t.game, p = g.player, d = g.level.diary;
+  check(!!d && !d.got && g.diaryCount() === 0, 'world 2 diary page waiting');
+  t.calls.length = 0; t.frame();
+  check(t.texts().includes('x0'), 'HUD shows x0 diary pages');
+  centreOn(p, d.x, d.y + 6); p.vy = -3; p.vx = 0; p.invuln = 0;
+  t.frame();
+  check(t.label() === 'scene:diary_2', 'picking it up opens Kuromi\'s page (got ' + t.label() + ')');
+  check(g.diaryCount() === 1 && g.progress.diary[1] === true, 'diary count 1');
+  const snap = () => JSON.stringify({ x: p.x, y: p.y, vx: p.vx, vy: p.vy, h: p.hearts, inv: p.invuln, cp: p.checkpoint,
+    en: g.level.enemies.map(e => [e.x, e.vx, e.alive]), mv: g.level.movers.map(m => [m.x, m.y, m.t]),
+    hearts: g.level.hearts.map(h => h.got), banner: 0 });
+  const before = snap();
+  // mashing during the scene lock does nothing; later presses finish + close the page
+  for (let i = 0; i < 5; i++) { t.key('Space'); t.frame(); }
+  check(t.label() === 'scene:diary_2', 'mashing Jump does not skip the page');
+  t.frame(framesFor(g.LOCK_SCENE_MS) + 60);
+  t.calls.length = 0; t.frame();
+  check(t.texts().includes('Grievance No. 2') && t.texts().includes("Kuromi's secret diary"), 'page shows "Grievance No. 2" in the diary style');
+  check(snap() === before, 'nothing moved while the page was open');
+  t.key('Space'); t.key('Space');
+  check(t.label() === 'playing:1', 'two presses: finish typing, close → playing (got ' + t.label() + ')');
+  check(snap() === before, 'resumes exactly where it was (player, Gloomies, movers, hearts)');
+  const y0 = p.y; t.frame();
+  check(p.y < y0 && p.vy > -3, 'the jump carries on from the same velocity');
+  t.calls.length = 0; t.frame();
+  check(t.texts().includes('x1'), 'HUD shows x1');
+  // Skip/Esc also resumes
+  const t2 = gotoWorld(0);
+  const d2 = t2.game.level.diary; centreOn(t2.game.player, d2.x, d2.y); t2.game.player.vy = 0; t2.frame();
+  check(t2.label() === 'scene:diary_1', 'world 1 page');
+  t2.key('Escape'); t2.frame();
+  check(t2.label() === 'playing:0', 'Esc closes the page back into the level');
+}
+
+section('HUD: diary count + ribbon slot, clear of the level name');
+{
+  const t = gotoWorld(2);
+  const g = t.game;
+  const hud = g.hudLayout();
+  check(hud.ribbonX !== null, 'ribbon slot shown in a ribbon world');
+  const dashed = () => t.calls.some(c => c[0] === 'setLineDash' && c[1].length > 0);
+  t.calls.length = 0; t.frame();
+  check(dashed(), 'ribbon slot is an empty dashed outline before the ribbon');
+  const r = g.level.ribbon; centreOn(g.player, r.x, r.y); g.player.invuln = 60; t.frame(3);
+  t.calls.length = 0; t.frame();
+  check(r.got && !dashed(), 'ribbon slot filled once found');
+  // worst case: huge score and 5 pages, every world
+  const g4 = gotoWorld(4).game;
+  check(g4.hudLayout().ribbonX === null, 'castle: no ribbon slot');
+  const lv = g.LEVELS;
+  lv.forEach((L, i) => {
+    const nameW = approxWidth(L.name, 16) + 24, pillLeft = 800 - nameW - 10;
+    // hudLayout with score 99999 and 5 pages: 168 + w('Score 99999') + 22 + 14 + w('x5') + 10 (+52)
+    const right = 168 + approxWidth('Score 99999', 18) + 22 + 14 + approxWidth('x5', 18) + 10 + (g.WORLDS[i].ribbon ? 52 : 0);
+    check(right + 8 <= pillLeft, `HUD (right ${right.toFixed(0)}) clear of "${L.name}" pill (${pillLeft.toFixed(0)})`);
+  });
+}
+
+section('win screen: diary totals + bonus page at 5/5');
+{
+  const t = boot();
+  t.frame(); t.key('Enter'); t.frame();
+  // find two pages along the way, then teleport through
+  let guard = 0;
+  while (t.game.state !== 'win' && guard++ < 20000) {
+    const s = t.game.state;
+    if (s === 'scene') { t.key('Escape'); t.frame(); }
+    else if (s === 'playing') {
+      const i = t.game.levelIndex, d = t.game.level.diary;
+      if ((i === 0 || i === 3) && d && !d.got) { centreOn(t.game.player, d.x, d.y); t.game.player.vy = 0; t.frame(); continue; }
+      t.teleportToGoal(); t.frame();
+    } else if (s === 'levelcomplete') { t.frame(framesFor(t.game.LOCK_SCREEN_MS)); t.key('Enter'); t.frame(); }
+  }
+  t.calls.length = 0; t.frame();
+  check(t.game.state === 'win' && t.texts().includes('Diary pages: 2/5'), 'win screen: "Diary pages: 2/5" (got ' + t.texts().filter(s => /Diary/.test(s)).join(',') + ')');
+  // all five → the "NOT a grievance" bonus page after the finale, then the win screen
+  const b = boot();
+  b.frame(); b.key('Enter'); b.frame();
+  const seen = [];
+  guard = 0;
+  while (b.game.state !== 'win' && guard++ < 20000) {
+    const l = b.label(); if (seen[seen.length - 1] !== l) seen.push(l);
+    const s = b.game.state;
+    if (s === 'scene') { b.key('Escape'); b.frame(); }
+    else if (s === 'playing') {
+      const d = b.game.level.diary;
+      if (d && !d.got) { centreOn(b.game.player, d.x, d.y); b.game.player.vy = 0; b.frame(); continue; }
+      b.teleportToGoal(); b.frame();
+    } else if (s === 'levelcomplete') { b.frame(framesFor(b.game.LOCK_SCREEN_MS)); b.key('Enter'); b.frame(); }
+  }
+  check(seen.slice(-2).join() === 'scene:finale,scene:diary_bonus', 'finale → bonus diary page (got ' + seen.slice(-3).join(' → ') + ')');
+  check(b.game.SCENES.diary_bonus.pages[0].name === 'NOT a grievance', 'bonus page is the "NOT a grievance" page');
+  b.calls.length = 0; b.frame();
+  check(b.texts().some(s => s.startsWith('Diary pages: 5/5')), 'win screen: "Diary pages: 5/5"');
+  // playing again resets the count
+  b.frame(framesFor(b.game.LOCK_SCREEN_MS)); b.key('Enter'); b.frame();
+  check(b.label() === 'playing:0' && b.game.diaryCount() === 0, 'play again: diary pages reset');
+}
+
+section('ribbon: jumping off the last raised platform still collects it');
+{
+  // the reviewer's scenario: hold Right, jump off the last raised platform before the ribbon
+  // (with and without holding Jump to flutter), at several take-off moments
+  const PLATS = [[0, 56], [1, 77], [2, 86], [3, 86]];   // [world, platform col] (row 5 in each)
+  for (const [w, col] of PLATS) {
+    for (const jumpAt of [0, 5, 10, 15]) for (const holdJump of [false, true]) {
+      const t = gotoWorld(w);
+      const g = t.game, p = g.player;
+      g.level.enemies.forEach(e => { e.alive = false; });            // keep the run deterministic
+      p.x = col * TILE_PX + 8; p.y = 5 * TILE_PX - p.h; p.vy = 0; p.onGround = true; p.invuln = 9999;
+      t.hold('ArrowRight', true);
+      let f = 0;
+      while (f < 400) {
+        if (t.game.state === 'scene' && /^diary_/.test(t.game.scene.id)) { t.key('Escape'); t.hold('ArrowRight', true); if (holdJump && f > jumpAt) t.hold('Space', true); }
+        else if (t.game.state !== 'playing') break;                 // reached the goal
+        if (f === jumpAt) t.hold('Space', true);
+        if (f === jumpAt + 2 && !holdJump) t.hold('Space', false);
+        t.frame(); f++;
+        if (p.y > 600) break;
+      }
+      // hopped right over the goal to the level's end wall? walk back to the friend
+      t.hold('ArrowRight', false); t.hold('Space', false);
+      if (t.game.state === 'playing') { let k = 0; while (!p.onGround && k++ < 120) t.frame(); t.hold('ArrowLeft', true); k = 0; while (t.game.state === 'playing' && k++ < 200) t.frame(); t.hold('ArrowLeft', false); }
+      check(t.game.state === 'scene' && /_end$/.test(t.game.scene.id), `world ${w + 1}: run from col ${col} (jump at ${jumpAt}${holdJump ? ", held" : ""}) reaches the goal (${t.label()}, x ${(p.x / TILE_PX).toFixed(1)}, y ${p.y.toFixed(0)}, f ${f})`);
+      t.hold('ArrowRight', false); t.hold('Space', false);
+      const r = g.level.ribbon;
+      check(r.got && !r.viaGoal, `world ${w + 1}: jump off col ${col} at frame ${jumpAt}${holdJump ? ' (holding Jump)' : ''} → ribbon collected on the way (state ${t.label()})`);
+    }
+  }
+}
+
+section('checkpoints only on solid ground (never on a moving platform)');
+{
+  const t = gotoWorld(3);                 // Starry Night: a mover crosses the gap at cols 13-16
+  const g = t.game, p = g.player, m = g.level.movers[0];
+  const isSolidSpot = (c) => {
+    const row = Math.round((c.y + 4 + p.h) / TILE_PX);
+    const solid = (col) => row === 10 ? !g.LEVELS[3].gaps.some(([s0, n]) => col >= s0 && col < s0 + n)
+      : g.LEVELS[3].platforms.some(([pc, pr, n]) => pr === row && col >= pc && col < pc + n);
+    return solid(Math.floor(c.x / TILE_PX)) && solid(Math.floor((c.x + p.w - 1) / TILE_PX));
+  };
+  let bad = 0, rode = 0, last = p.checkpoint;
+  p.x = m.x + m.w / 2 - p.w / 2; p.y = m.y - p.h; p.vy = 0; p.invuln = 0;
+  for (let i = 0; i < 300; i++) {
+    t.frame(); p.invuln = 0;
+    if (p.onGround && Math.abs(p.y + p.h - m.y) < 1) rode++;
+    if (p.checkpoint !== last) { last = p.checkpoint; if (!isSolidSpot(last)) bad++; }
+  }
+  check(rode > 100, 'rode the moving platform (' + rode + ' frames)');
+  check(bad === 0, 'no checkpoint saved while riding over the gap');
+  // fall off: respawn on solid ground and stay there
+  check(isSolidSpot(p.checkpoint), 'current checkpoint is on solid tiles');
+  p.y = 700; p.invuln = 0; t.frame();
+  t.frame(30);
+  // (a standing player settles by <1px and re-snaps every other frame: that's the original physics)
+  let maxFeet = 0, grounded = 0;
+  for (let i = 0; i < 6; i++) { t.frame(); maxFeet = Math.max(maxFeet, p.y + p.h); if (p.onGround) grounded++; }
+  check(t.game.state === 'playing' && grounded >= 3 && maxFeet <= 10 * TILE_PX + 1 && isSolidSpot({ x: p.x, y: p.y - 4 + (10 * TILE_PX - p.y - p.h) }),
+    'after falling, Marmar respawns standing on solid ground (feet ' + maxFeet.toFixed(1) + ')');
+}
+
+section('diary popup shows Marmar (no hurt-blink)');
+{
+  const t = gotoWorld(1);
+  const g = t.game, p = g.player, d = g.level.diary;
+  centreOn(p, d.x, d.y); p.vy = 0; p.invuln = 4;   // invuln 4 → a blink-off frame
+  t.frame();
+  check(t.label() === 'scene:diary_2', 'diary open');
+  let missing = 0;
+  for (let i = 0; i < 8; i++) { t.calls.length = 0; t.frame(); if (!t.calls.some(c => c[0] === 'drawImage' && /marmar_/.test(c[1]))) missing++; }
+  check(missing === 0, 'Marmar drawn behind the page on every frame');
+}
+
+section('hurt + nap + Gudetama pans');
+{
+  const t = gotoWorld(0);
+  const g = t.game, p = g.player, pan = g.level.pans[0];
+  // ordinary hurt: unchanged (lose one heart, respawn at the checkpoint, invulnerable)
+  p.invuln = 0; const cp = { ...p.checkpoint };
+  p.y = 480 + 200; p.vy = 0; t.frame();
+  check(p.hearts === 2 && t.game.state === 'playing' && p.invuln > 0 && Math.abs(p.x - cp.x) < 1, 'falling in a gap: -1 heart, back at the checkpoint');
+  // walk into a pan
+  p.x = pan.x - 70; p.y = pan.y - p.h; p.vy = 0; p.invuln = 0;
+  t.hold('ArrowRight', true);
+  let k = 0; while (!pan.active && k++ < 60) t.frame();
+  t.hold('ArrowRight', false); t.frame();
+  check(pan.active && pan.bubble > 0, 'touching the pan wakes Gudetama (bubble shown)');
+  check(Math.abs(p.checkpoint.x + p.w / 2 - pan.x) < 1 && p.checkpoint.pan === 0, 'pan sets the checkpoint');
+  t.calls.length = 0; t.frame();
+  check(t.texts().includes('…meh.'), 'Gudetama says "…meh."');
+  t.frame(g.PAN_BUBBLE_FRAMES);
+  check(pan.bubble === 0, 'bubble goes after ~1.5s');
+  // the second pan says the other line
+  const pan2 = g.level.pans[1];
+  p.x = pan2.x - p.w / 2; p.y = pan2.y - p.h; p.vy = 0; t.frame(2);
+  t.calls.length = 0; t.frame();
+  check(pan2.active && !pan.active && t.texts().includes('Five more minutes.'), 'second pan: "Five more minutes."');
+  check(Math.abs(p.checkpoint.x + p.w / 2 - pan2.x) < 1, 'checkpoint moves to the second pan');
+  // a pan behind Marmar's progress never moves the checkpoint back
+  const far = { x: pan2.x + 400, y: pan2.y - p.h - 4 };
+  p.checkpoint = far;
+  p.x = pan.x - p.w / 2; p.y = pan.y - p.h; t.frame(2);
+  check(p.checkpoint === far, 'touching an earlier pan does not move the checkpoint backwards');
+  check(!pan.active && pan2.active, 'walking back to an earlier pan does not make it look active');
+  p.checkpoint = { x: pan2.x - p.w / 2, y: pan2.y - p.h - 4, pan: 1 };
+  // out of hearts → nap → wake at the pan with 3 hearts
+  p.hearts = 1; p.invuln = 0; p.x = 100; p.y = 480 + 200; p.vy = 0;
+  t.frame();
+  check(t.game.state === 'nap', 'last heart → nap');
+  t.calls.length = 0; t.frame();
+  check(t.texts().includes('Zzz… a nap with Gudetama'), 'nap screen: "Zzz… a nap with Gudetama"');
+  for (let i = 0; i < 10; i++) { t.key('Space'); t.pressJumpButton(); }
+  check(t.game.state === 'nap', 'presses do not skip the nap');
+  t.frame(g.NAP_FRAMES);
+  check(t.game.state === 'playing' && p.hearts === 3, 'awake: 3 hearts, playing');
+  check(Math.abs(p.x + p.w / 2 - pan2.x) < 1 && Math.abs(p.y + p.h - pan2.y) < 6, 'respawned at the last Gudetama pan');
+  check(g.NAP_FRAMES >= 60 && g.NAP_FRAMES <= 90, 'nap lasts ~1.2s');
+  // waking somewhere without a pan: Gudetama is already there anyway
+  p.checkpoint = { x: 30 * TILE_PX, y: 10 * TILE_PX - p.h - 4 };
+  p.hearts = 1; p.invuln = 0; p.y = 480 + 200; t.frame(); t.frame(g.NAP_FRAMES + 1);
+  check(!!g.level.napBuddy, 'no pan nearby: a napping Gudetama appears beside Marmar');
+}
+
+section('ear flutter');
+{
+  // original physics: vy += 0.7 each frame (max 16), whatever Jump does in the air
+  const fall = (t, holdJump, frames, how) => {
+    const p = t.game.player;
+    p.x = 30 * TILE_PX; p.y = -200; p.vy = 0; p.vx = 0; p.onGround = false; p.invuln = 200;
+    if (holdJump) (how === 'touch' ? t.holdJumpButton(true) : t.hold('Space', true));
+    const vys = [];
+    for (let i = 0; i < frames; i++) { t.frame(); vys.push(+p.vy.toFixed(6)); }
+    if (holdJump) (how === 'touch' ? t.holdJumpButton(false) : t.hold('Space', false));
+    return vys;
+  };
+  const expected = (n) => { const out = []; let v = 0; for (let i = 0; i < n; i++) { v = Math.min(16, v + 0.7); out.push(+v.toFixed(6)); } return out; };
+  for (let w = 0; w < 5; w++) {
+    const t = gotoWorld(w);
+    const on = t.game.flutterEnabled();
+    check(on === (w >= t.game.FLUTTER_WORLD), `world ${w + 1}: flutter ${on ? 'on' : 'off'}`);
+    const free = fall(t, false, 20);
+    check(JSON.stringify(free) === JSON.stringify(expected(20)), `world ${w + 1}: falling without Jump = original physics`);
+    const held = fall(t, true, 20);
+    if (w < 3) check(JSON.stringify(held) === JSON.stringify(expected(20)), `world ${w + 1}: holding Jump while falling changes nothing (no flutter yet)`);
+    else check(Math.max(...held) <= t.game.FLUTTER_FALL + 1e-9 && held[held.length - 1] === t.game.FLUTTER_FALL, `world ${w + 1}: holding Jump caps the fall at ${t.game.FLUTTER_FALL} (max ${Math.max(...held)})`);
+    if (w === 3) {
+      const touch = fall(t, true, 20, 'touch');
+      check(Math.max(...touch) <= t.game.FLUTTER_FALL + 1e-9, 'world 4: holding the on-screen Jump button flutters too');
+      // rising is never capped: a held jump from the ground goes just as high
+      const p = t.game.player;
+      t.frame(200);
+      check(p.onGround, 'landed');
+      t.hold('Space', true); t.frame(); const v0 = p.vy; t.frame(); t.hold('Space', false);
+      check(v0 < -12, 'jump take-off unchanged with flutter on (vy ' + v0 + ')');
+    }
+  }
+  // landing from a flutter with Jump still held: no instant re-jump until Jump is let go
+  {
+    const t = gotoWorld(3);
+    const p = t.game.player;
+    p.x = 30 * TILE_PX; p.y = 4 * TILE_PX; p.vy = 0; p.onGround = false; p.invuln = 300;
+    t.hold('Space', true);
+    let k = 0; while (!p.onGround && k++ < 200) t.frame();
+    check(p.onGround && p.jumpLatch, 'world 4: flutter landing latches Jump');
+    let minVy = 0;
+    for (let i = 0; i < 20; i++) { t.frame(); minVy = Math.min(minVy, p.vy); }
+    check(minVy >= 0 && p.y + p.h <= 10 * TILE_PX + 1, 'still standing while Jump stays held (no bounce)');
+    t.hold('Space', false); t.frame();
+    check(!p.jumpLatch, 'releasing Jump clears the latch');
+    t.hold('Space', true); t.frame(); const v1 = p.vy; t.frame(); const v2 = p.vy; t.hold('Space', false);
+    check(Math.min(v1, v2) < -12, 'the next press jumps normally');
+    // touch button the same
+    p.y = 4 * TILE_PX; p.vy = 0; p.onGround = false; t.frame();
+    t.holdJumpButton(true);
+    k = 0; while (!p.onGround && k++ < 200) t.frame();
+    t.frame(10);
+    check(p.onGround && p.jumpLatch, 'holding the on-screen Jump button: no bounce after a flutter landing');
+    t.holdJumpButton(false); t.frame();
+    // worlds 1–3: holding Jump still bunny-hops exactly as before
+    const w1 = gotoWorld(0), q = w1.game.player;
+    q.x = 30 * TILE_PX; q.y = 4 * TILE_PX; q.vy = 0; q.onGround = false; q.invuln = 300;
+    w1.hold('Space', true);
+    k = 0; while (!q.onGround && k++ < 200) w1.frame();
+    w1.frame();
+    check(!q.jumpLatch && q.vy < -12, 'world 1: held Jump re-jumps on landing as before');
+    w1.hold('Space', false);
+  }
+
+  // the player is told: results after Cloud Sky
+  const t = gotoWorld(2);
+  t.teleportToGoal(); t.frame(); t.key('Escape'); t.frame(2);
+  check(t.texts().includes(t.game.UI_TEXT.flutterTip[0]), 'Cloud Sky results: "' + t.game.UI_TEXT.flutterTip[0] + '"');
 }
 
 section('script stays ES2018 (old iPads)');
