@@ -2,8 +2,9 @@
 //   node tests/smoke.mjs
 // Extracts the inline <script> from index.html, runs it in a vm sandbox with a
 // stub DOM/canvas, then drives the whole story from the start screen to the win
-// screen and back, checks Skip, and checks every scene text line.
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+// screen and back, checks Skip, checks every scene text line, and checks the
+// sprite art: manifest ↔ files, pose mapping, loading, and the no-art fallback.
+import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,9 +40,12 @@ const CHAR_W = 0.55;   // measureText approximation: width ≈ 0.55 * fontSize *
 function fontSize(font) { const m = /(\d+(?:\.\d+)?)px/.exec(font || ''); return m ? +m[1] : 10; }
 function approxWidth(text, size) { return CHAR_W * size * [...text].length; }
 
-function makeCtx() {
+function makeCtx(calls) {
   const props = { font: '10px sans-serif', globalAlpha: 1 };
   const special = {
+    setTransform: (...a) => calls.push(['setTransform', ...a]),
+    scale: (...a) => calls.push(['scale', ...a]),
+    drawImage: (img, ...a) => calls.push(['drawImage', img && img.src, ...a]),
     measureText: (t) => ({ width: approxWidth(String(t), fontSize(props.font)) }),
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} }),
@@ -66,16 +70,50 @@ function makeTarget(extra = {}) {
   }, extra);
 }
 
-function boot() {
+// Image stub. boot({ art }) decides what the sprite requests do once the game
+// script has run (i.e. asynchronously, after every src was set):
+//   'load'    → each image whose file exists on disk loads (size from its PNG header)
+//   'error'   → every image fails
+//   'pending' → nothing ever settles (exercises the loading timeout)
+const SPRITE_ROOT = join(root, 'assets', 'sprites');
+const MANIFEST = JSON.parse(readFileSync(join(SPRITE_ROOT, 'manifest.json'), 'utf8'));
+function pngSize(file) {
+  const b = readFileSync(file);
+  if (b.toString('latin1', 1, 4) !== 'PNG') return null;
+  return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+}
+function makeImageClass(images) {
+  return class FakeImage {
+    constructor() { this.complete = false; this.naturalWidth = 0; this.naturalHeight = 0; this.onload = null; this.onerror = null; images.push(this); }
+    set src(v) { this._src = String(v); }
+    get src() { return this._src; }
+  };
+}
+function settleImages(images, mode) {
+  for (const img of images) {
+    if (mode === 'pending') continue;
+    const file = join(root, img.src);
+    const size = mode === 'load' && existsSync(file) ? pngSize(file) : null;
+    img.complete = true;
+    if (size) { img.naturalWidth = img.width = size.w; img.naturalHeight = img.height = size.h; img.onload && img.onload(); }
+    else img.onerror && img.onerror();
+  }
+}
+
+// canvas shown at `cssW` CSS px wide (default: half size, 400x240) with a 4px
+// border, at page offset (10, 20); dpr = window.devicePixelRatio
+function boot({ art = 'load', cssW = 400, dpr } = {}) {
   let now = 0;
+  const images = [];
+  const calls = [];
   let rafQueue = [];
-  const ctx = makeCtx();
-  // canvas shown at half size (400x240 CSS) with a 4px border, at page offset (10, 20)
+  const ctx = makeCtx(calls);
+  const cssH = cssW * 480 / 800;
   const canvas = makeTarget({
-    width: 800, height: 480,
-    clientLeft: 4, clientTop: 4, clientWidth: 400, clientHeight: 240,
+    width: 800, height: 480, style: {},
+    clientLeft: 4, clientTop: 4, clientWidth: cssW, clientHeight: cssH,
     getContext: () => ctx,
-    getBoundingClientRect: () => ({ left: 10, top: 20, width: 408, height: 248 }),
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: cssW + 8, height: cssH + 8 }),
   });
   const buttons = ['left', 'right', 'mute', 'jump'].map(control => makeTarget({
     dataset: { control },
@@ -92,17 +130,20 @@ function boot() {
     performance: { now: () => now },
     requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
     setTimeout: () => 0, clearTimeout() {},
+    Image: makeImageClass(images),
   };
   Object.assign(win, sandbox);
+  if (dpr) win.devicePixelRatio = dpr;
   sandbox.window = win;
   sandbox.addEventListener = win.addEventListener;
   const context = vm.createContext(sandbox);
   vm.runInContext(SOURCE, context, { filename: 'index.html#script' });
   const game = win.__game;
   if (!game) throw new Error('window.__game hook missing');
+  settleImages(images, art);
 
   const api = {
-    game, canvas, buttons, win,
+    game, canvas, buttons, win, images, calls,
     frame(n = 1) {
       for (let i = 0; i < n; i++) {
         now += 1000 / 60;
@@ -116,7 +157,8 @@ function boot() {
       win.dispatch('keyup', ev);
     },
     tapCanvas(x, y) {   // x, y in canvas (800x480) coordinates → client coords
-      const ev = { clientX: 10 + 4 + x / 2, clientY: 20 + 4 + y / 2, pointerId: 1, preventDefault() {} };
+      const k = cssW / 800;
+      const ev = { clientX: 10 + 4 + x * k, clientY: 20 + 4 + y * k, pointerId: 1, preventDefault() {} };
       canvas.dispatch('pointerdown', ev);
     },
     pressJumpButton() {
@@ -143,9 +185,8 @@ const FPS_MS = 1000 / 60;
 const framesFor = (ms) => Math.ceil(ms / FPS_MS) + 2;
 
 // ---------- full playthrough ----------
-section('full story playthrough');
-{
-  const t = boot();
+// Drives start → every scene/world → win; returns the list of states seen.
+function playToWin(t) {
   const seen = [];
   const note = () => { const l = t.label(); if (seen[seen.length - 1] !== l) seen.push(l); };
   t.frame(3); note();
@@ -170,15 +211,22 @@ section('full story playthrough');
     note();
   }
   t.frame(10); note();
-  const expected = [
-    'start', 'scene:opening',
-    'playing:0', 'scene:w1_end', 'levelcomplete:0',
-    'playing:1', 'scene:w2_end', 'levelcomplete:1',
-    'scene:w3_intro', 'playing:2', 'scene:w3_end', 'levelcomplete:2',
-    'playing:3', 'scene:w4_end', 'levelcomplete:3',
-    'scene:interlude', 'scene:w5_intro', 'playing:4', 'scene:w5_end', 'levelcomplete:4',
-    'scene:finale', 'win',
-  ];
+  return seen;
+}
+const EXPECTED_STORY = [
+  'start', 'scene:opening',
+  'playing:0', 'scene:w1_end', 'levelcomplete:0',
+  'playing:1', 'scene:w2_end', 'levelcomplete:1',
+  'scene:w3_intro', 'playing:2', 'scene:w3_end', 'levelcomplete:2',
+  'playing:3', 'scene:w4_end', 'levelcomplete:3',
+  'scene:interlude', 'scene:w5_intro', 'playing:4', 'scene:w5_end', 'levelcomplete:4',
+  'scene:finale', 'win',
+];
+section('full story playthrough');
+{
+  const t = boot();
+  const seen = playToWin(t);
+  const expected = EXPECTED_STORY;
   check(JSON.stringify(seen) === JSON.stringify(expected),
     'state sequence\n    got:      ' + seen.join(' → ') + '\n    expected: ' + expected.join(' → '));
   console.log('  ' + seen.join(' → '));
@@ -383,5 +431,311 @@ section('on-screen text');
   console.log('  checked ' + lines + ' lines (' + Object.keys(SCENES).length + ' scenes, banners, menus)');
 }
 
+// ---------- sprite art ----------
+section('sprite manifest + files');
+{
+  const t = boot();
+  const { SPRITE_MANIFEST } = t.game;
+  const embedded = Object.keys(SPRITE_MANIFEST), onDisk = Object.keys(MANIFEST);
+  check(embedded.length === onDisk.length && onDisk.every(k => k in SPRITE_MANIFEST),
+    'embedded SPRITE_MANIFEST has the same sprites as manifest.json');
+  for (const [name, m] of Object.entries(MANIFEST)) {
+    const e = SPRITE_MANIFEST[name];
+    check(m.file === name + '.png', `${name}: file is ${name}.png`);
+    check(!!e && e[0] === m.w && e[1] === m.h && e[2] === m.facing, `${name}: embedded size/facing matches manifest.json`);
+    const file = join(SPRITE_ROOT, m.file);
+    check(existsSync(file), `${name}: ${m.file} exists`);
+    if (existsSync(file)) {
+      const size = pngSize(file);
+      check(size && size.w === m.w && size.h === m.h, `${name}: PNG is ${m.w}x${m.h} (got ${size && size.w + 'x' + size.h})`);
+    }
+  }
+  check(t.images.length === onDisk.length, `every sprite is requested once (${t.images.length}/${onDisk.length})`);
+  check(t.images.every(img => /^assets\/sprites\/[a-z]+_[a-z]+\.png$/.test(img.src)), 'sprites load from relative assets/sprites/ paths');
+  console.log('  ' + onDisk.length + ' sprites: manifest, files and PNG sizes agree');
+}
+
+// Every (character, pose) the game can ask for.
+function usedPoses(game) {
+  const { SCENES, WORLDS } = game;
+  const used = new Map();   // "who:pose" → where
+  const add = (who, pose, where) => { const k = who + ':' + (pose || 'idle'); if (!used.has(k)) used.set(k, where); };
+  for (const [id, sc] of Object.entries(SCENES)) {
+    (sc.cast || []).forEach(c => add(c.who, c.pose, id));
+    sc.pages.forEach((p, i) => {
+      (p.cast || []).forEach(c => add(c.who, c.pose, `${id}[${i}]`));
+      if (p.kind === 'talk') (Array.isArray(p.who) ? p.who : [p.who]).forEach(w => add(w, p.pose, `${id}[${i}] portrait`));
+    });
+  }
+  WORLDS.forEach((w, i) => w.friends.forEach(f => {
+    add(f, 'idle', `WORLDS[${i}] goal`);
+    add(f, w.final ? 'worried' : 'happy', `WORLDS[${i}] results`);
+  }));
+  // menus (drawStartScreen / drawLevelComplete / drawWin) and the player
+  [['marmar','happy'], ['hellokitty','wave'], ['marmar','cheer'], ['kuromi','happy'], ['hellokitty','happy'],
+   ['gudetama','sleep'], ['marmar','idle'], ['marmar','side'], ['marmar','jump'], ['marmar','float']]
+    .forEach(([w, p]) => add(w, p, 'menus/player'));
+  return used;
+}
+
+section('pose mapping + loaded art');
+{
+  const t = boot();
+  t.frame(2);
+  const { CHAR_POSES, SPRITE_MANIFEST, CHARS, charArtFrame } = t.game;
+  check(t.game.artLoad.loaded === Object.keys(SPRITE_MANIFEST).length && t.game.artLoad.failed === 0, 'all sprites loaded');
+  for (const name of Object.keys(CHARS)) {
+    const poses = CHAR_POSES[name];
+    check(!!poses && !!poses.default, `${name}: has a default sprite`);
+    for (const [pose, sprite] of Object.entries(poses || {})) {
+      check(sprite in SPRITE_MANIFEST, `${name}.${pose}: unknown sprite ${sprite}`);
+      check(sprite.startsWith(name + '_'), `${name}.${pose}: uses another character's sprite ${sprite}`);
+    }
+  }
+  const used = usedPoses(t.game);
+  for (const [k, where] of used) {
+    const [who, pose] = k.split(':');
+    const sprite = CHAR_POSES[who] && CHAR_POSES[who][pose];
+    check(!!sprite, `${k} (${where}): no explicit sprite chosen in CHAR_POSES`);
+    const f = charArtFrame(who, pose);
+    check(!!f && f.img.src === 'assets/sprites/' + sprite + '.png' && f.sw > 0,
+      `${k} (${where}): resolves to loaded ${sprite} (got ${f ? f.img.src : 'fallback'})`);
+  }
+  console.log('  ' + used.size + ' (character, pose) pairs resolve to loaded sprites');
+}
+
+section('story beats use the right art');
+{
+  const { SCENES, CHAR_POSES } = boot().game;
+  const sprite = (c) => CHAR_POSES[c.who][c.pose || 'idle'];
+  const castOf = (id, i) => SCENES[id].pages[i].cast || SCENES[id].cast;
+  const find = (id, i, who) => castOf(id, i).find(c => c.who === who);
+  check(sprite(find('interlude', 0, 'gudetama')) === 'gudetama_bacon', 'interlude: envelope under Gudetama\'s bacon blanket');
+  check(sprite(find('w2_end', 0, 'gudetama')) === 'gudetama_bacon', 'w2_end note: Gudetama under the bacon blanket');
+  check(sprite(find('w3_end', 1, 'retsuko')) === 'retsuko_roar', 'w3_end: Retsuko\'s thunder roar');
+  check(sprite(find('w3_end', 3, 'retsuko')) === 'retsuko_sing', 'w3_end: Retsuko sings at the concert');
+  check(sprite(find('w4_end', 3, 'kiki')) === 'kiki_star', 'w4_end: Kiki holds a star');
+  check(sprite(find('w4_end', 3, 'lala')) === 'lala_wand', 'w4_end: Lala with her wand');
+  check(sprite(find('w5_end', 1, 'kuromi')) === 'kuromi_angry', 'w5_end: Kuromi angry');
+  check(sprite(find('finale', 2, 'kuromi')) === 'kuromi_happy', 'finale: Kuromi happy once invited');
+  check(sprite(find('w5_intro', 0, 'badtzmaru')) === 'badtzmaru_arms', 'w5_intro: Badtz-Maru arms crossed');
+}
+
+section('scene layouts: cast fits and does not overlap');
+{
+  const t = boot();
+  const { SCENES, STAGE_Y, charWidth, VIEW_W } = t.game;
+  let pages = 0;
+  for (const [id, sc] of Object.entries(SCENES)) {
+    sc.pages.forEach((p, i) => {
+      pages++;
+      const cast = (p.cast || sc.cast || []).map(c => {
+        const h = c.h || (p.kind === 'book' ? 110 : 96);
+        const w = charWidth(c.who, c.pose || 'idle', h);
+        return { who: c.who, l: c.x - w / 2, r: c.x + w / 2, y: c.y !== undefined ? c.y : STAGE_Y[p.kind] };
+      }).sort((a, b) => a.l - b.l);
+      cast.forEach(c => check(c.l >= 0 && c.r <= VIEW_W, `${id}[${i}]: ${c.who} off screen (${c.l.toFixed(0)}..${c.r.toFixed(0)})`));
+      for (let k = 1; k < cast.length; k++) {
+        const a = cast[k - 1], b = cast[k];
+        if (Math.abs(a.y - b.y) > 60) continue;   // different heights (e.g. on a rainbow) don't collide
+        const overlap = a.r - b.l;
+        check(overlap <= 10, `${id}[${i}]: ${a.who} and ${b.who} overlap by ${overlap.toFixed(0)}px`);
+      }
+    });
+  }
+  console.log('  ' + pages + ' scene pages laid out');
+}
+
+section('player art + hitbox');
+{
+  const t = boot();
+  t.frame(); t.key('Enter'); t.key('Escape'); t.frame(5);
+  const p = t.game.player;
+  check(p.w === 24 && p.h === 32, `player hitbox is 24x32 (got ${p.w}x${p.h})`);
+  const widths = [];
+  for (const pose of ['idle', 'side', 'jump', 'float']) {
+    const f = t.game.charArtFrame('marmar', pose);
+    check(!!f && f.img.src.endsWith('marmar_' + pose + '.png'), `player ${pose} uses marmar_${pose}`);
+    const h = t.game.PLAYER_ART_H['marmar_' + pose];
+    check(h >= 38 && h <= 52, `player ${pose} drawn 38-52px tall (got ${h})`);
+    if (f) widths.push(h * f.sw / f.sh);
+  }
+  const wmin = Math.min(...widths), wmax = Math.max(...widths);
+  check(wmax <= 92 && wmax / wmin <= 2.2, `player width stays in a sane range across poses (${wmin.toFixed(0)}..${wmax.toFixed(0)}px)`);
+  // pose follows onGround / vx / vy
+  const pp = t.game.playerPose;
+  check(pp({ onGround: true, vx: 0, vy: 0 }) === 'idle', 'standing → idle');
+  check(pp({ onGround: true, vx: 4.5, vy: 0 }) === 'side' && pp({ onGround: true, vx: -4.5, vy: 0 }) === 'side', 'walking → side');
+  check(pp({ onGround: false, vx: 0, vy: -5 }) === 'jump' && pp({ onGround: false, vx: 4.5, vy: -1 }) === 'jump', 'rising → jump');
+  check(pp({ onGround: false, vx: 0, vy: 3 }) === 'float' && pp({ onGround: false, vx: 0, vy: 0 }) === 'float', 'falling → float');
+  // real frames: walk left (side sprite mirrored), then jump (front sprite, never mirrored)
+  t.frame(130);
+  t.calls.length = 0;
+  t.win.dispatch('keydown', { code: 'ArrowRight', repeat: false, preventDefault() {} });
+  t.frame(3);
+  const drawn = () => t.calls.filter(c => c[0] === 'drawImage').map(c => c[1]);
+  check(drawn().some(src => /marmar_side/.test(src)), 'walking draws marmar_side');
+  t.win.dispatch('keyup', { code: 'ArrowRight', preventDefault() {} });
+  t.calls.length = 0;
+  t.win.dispatch('keydown', { code: 'Space', repeat: false, preventDefault() {} });
+  t.frame(2);
+  t.win.dispatch('keyup', { code: 'Space', preventDefault() {} });
+  check(drawn().some(src => /marmar_jump/.test(src)), 'jumping draws marmar_jump (got ' + drawn().join(',') + ')');
+  check(p.w === 24 && p.h === 32, 'hitbox unchanged after moving');
+}
+
+section('front-facing art is never mirrored');
+{
+  const t = boot();
+  t.frame(); t.key('Enter'); t.key('Escape'); t.frame();
+  t.teleportToGoal(); t.frame();          // world 1 end: My Melody stands flipped (flip:true)
+  check(t.label() === 'scene:w1_end', 'in w1_end');
+  t.calls.length = 0; t.frame();
+  const flips = t.calls.filter(c => c[0] === 'scale' && c[1] < 0).length;
+  const melody = t.calls.filter(c => c[0] === 'drawImage' && /mymelody/.test(c[1])).length;
+  check(melody > 0 && flips === 0, `flip:true on a front-facing sprite draws it unmirrored (${flips} mirrors)`);
+}
+
+section('loading screen');
+{
+  const t = boot({ art: 'pending' });
+  t.frame(3);
+  t.key('Enter'); t.frame();
+  check(t.game.state === 'start', 'Enter while sprites are loading stays on the start screen');
+  t.frame(Math.ceil(4000 / FPS_MS) + 2);
+  t.key('Enter'); t.frame();
+  check(t.game.state === 'scene', 'after the 4s loading timeout the game starts anyway (got ' + t.label() + ')');
+}
+
+section('art fails to load: fallbacks, still playable to the end');
+{
+  const t = boot({ art: 'error' });
+  check(t.game.artLoad.failed === t.images.length && t.game.artLoad.loaded === 0, 'every image failed');
+  check(Object.keys(t.game.CHAR_ART).length === 0, 'CHAR_ART stays empty → pixel-grid/blob fallbacks');
+  check(t.game.charArtFrame('marmar', 'idle') === null, 'no art frame for Marmar');
+  const seen = playToWin(t);
+  check(JSON.stringify(seen) === JSON.stringify(EXPECTED_STORY), 'story plays to the win screen without art (got ' + seen.join(' → ') + ')');
+}
+
+section('some art fails: missing poses use the default sprite');
+{
+  const t = boot({ art: 'pending' });
+  // only the default sprites load
+  const defaults = new Set(Object.values(t.game.CHAR_POSES).map(p => p.default));
+  t.images.forEach(img => {
+    const name = img.src.replace(/^.*\/|\.png$/g, '');
+    img.complete = true;
+    if (defaults.has(name)) { img.naturalWidth = 96; img.naturalHeight = 96; img.onload(); } else img.onerror();
+  });
+  t.frame();
+  const f = t.game.charArtFrame('kuromi', 'angry');
+  check(!!f && f.img.src.endsWith('kuromi_idle.png'), 'kuromi angry falls back to kuromi_idle when kuromi_angry fails');
+  t.key('Enter'); t.frame();
+  check(t.game.state === 'scene', 'game starts once all images settled');
+}
+
+section('default sprite fails: another sprite of the same character is used');
+{
+  const t = boot({ art: 'pending' });
+  const keep = new Set(['kuromi_happy', 'gudetama_bacon']);
+  t.images.forEach(img => {
+    const name = img.src.replace(/^.*\/|\.png$/g, '');
+    img.complete = true;
+    if (keep.has(name)) { img.naturalWidth = 154; img.naturalHeight = 192; img.onload(); } else img.onerror();
+  });
+  t.frame();
+  const f = t.game.charArtFrame('kuromi', 'angry');
+  check(!!f && f.img.src.endsWith('kuromi_happy.png'), 'kuromi angry (and idle failed) → kuromi_happy, not the grid');
+  const g = t.game.charArtFrame('gudetama', 'idle');
+  check(!!g && g.img.src.endsWith('gudetama_bacon.png'), 'gudetama idle → gudetama_bacon');
+  check(t.game.charArtFrame('marmar', 'idle') === null, 'marmar with nothing loaded → grid fallback');
+}
+
+section('late art never pops in mid-scene');
+{
+  const t = boot({ art: 'pending' });
+  t.frame(Math.ceil(4000 / FPS_MS) + 2);   // loading times out with nothing loaded
+  t.key('Enter'); t.frame();
+  check(t.label() === 'scene:opening', 'opening starts without art');
+  // all images arrive while the opening is on screen
+  settleImages(t.images, 'load');
+  t.frame(3);
+  check(t.game.charArtFrame('marmar', 'happy') === null, 'art that arrives mid-scene is held back');
+  t.key('Escape'); t.frame();
+  check(t.label() === 'playing:0', 'into world 1');
+  const f = t.game.charArtFrame('marmar', 'side');
+  check(!!f && /marmar_side/.test(f.img.src), 'held-back art appears at the next world/scene');
+}
+
+section('Tap during Loading… is remembered');
+{
+  const t = boot({ art: 'pending' });
+  t.frame(2);
+  t.pressJumpButton(); t.frame();
+  check(t.game.state === 'start', 'still on the start screen while loading');
+  settleImages(t.images, 'load');
+  t.frame(2);
+  check(t.label() === 'scene:opening', 'starts by itself once the art is ready (got ' + t.label() + ')');
+}
+
+section('high-DPI backing store');
+{
+  // a phone: canvas 472 CSS px wide at devicePixelRatio 3 → 1416 device px
+  const t = boot({ cssW: 472, dpr: 3 });
+  t.frame(2);
+  check(t.canvas.width === 1600 && t.canvas.height === 960, `backing store is 2x (got ${t.canvas.width}x${t.canvas.height})`);
+  check(t.game.renderScale === 2, 'renderScale 2');
+  const st = t.calls.filter(c => c[0] === 'setTransform').pop();
+  check(!!st && st[1] === 2 && st[4] === 2 && st[5] === 0 && st[6] === 0, 'drawn through setTransform(2,0,0,2,0,0)');
+  check(t.canvas.style.imageRendering === 'auto', 'uneven 1416/1600 scale → image-rendering auto');
+  t.key('Enter'); t.frame();
+  const sb = t.game.SKIP_BOX;
+  t.tapCanvas(sb.x + sb.w / 2, sb.y + sb.h / 2); t.frame();
+  check(t.label() === 'playing:0', 'Skip box tap still maps correctly (got ' + t.label() + ')');
+  // desktop at 1x, exactly 800 px: stays 1x and pixelated
+  const d = boot({ cssW: 800, dpr: 1 });
+  d.frame(2);
+  check(d.canvas.width === 800 && d.game.renderScale === 1, 'desktop 800px @1x → 1x backing');
+  check(d.canvas.style.imageRendering === '' || d.canvas.style.imageRendering === undefined, 'exact 1:1 keeps the stylesheet\'s pixelated');
+  // retina laptop 880px @2x → 2x
+  const r = boot({ cssW: 880, dpr: 2 });
+  r.frame(2);
+  check(r.canvas.width === 1600, 'retina 880px @2x → 2x backing');
+}
+
+section('script stays ES2018 (old iPads)');
+{
+  // strip comments and string/template text, then look for newer syntax
+  const stripCode = (src) => {
+    let code = '', i = 0;
+    while (i < src.length) {
+      const c = src[i], d = src[i + 1];
+      if (c === '/' && d === '/') { while (i < src.length && src[i] !== '\n') i++; continue; }
+      if (c === '/' && d === '*') { i = src.indexOf('*/', i + 2) + 2; continue; }
+      if (c === '"' || c === "'" || c === '`') {
+        i++;
+        while (i < src.length && src[i] !== c) { if (src[i] === '\\') i++; i++; }
+        i++; code += c + c; continue;
+      }
+      code += c; i++;
+    }
+    return code;
+  };
+  const BANNED = [
+    [/\?\?/, '?? / ??= (nullish)'], [/\?\.(?!\d)/, '?. (optional chaining)'],
+    [/\|\|=/, '||='], [/&&=/, '&&='], [/\b\d+_\d/, 'numeric separator'],
+    [/\.replaceAll\(/, 'replaceAll'], [/\.at\(/, '.at()'],
+    [/class\s+\w+[^{]*\{[^}]*\b\w+\s*=\s*[^=]/, 'class fields'],
+    [/(^|[^.\w])await\b/, 'await'], [/\bcatch\s*\{/, 'optional catch binding'],
+    [/\.(flat|flatMap|matchAll)\(/, 'ES2019+ array/string method'],
+    [/\bObject\.fromEntries\b|\bglobalThis\b|\bBigInt\b/, 'ES2019+ global'],
+  ];
+  const offenders = (src) => { const code = stripCode(src); return BANNED.filter(([re]) => re.test(code)).map(([, w]) => w); };
+  // the scanner itself works (and ignores strings/comments)
+  check(offenders("a = b ?? c; d = e?.f; g ||= 1; h.at(-1);").length === 4, 'scanner flags ??, ?., ||=, .at()');
+  check(offenders("s = 'why?.'; t = \"a ?? b\"; // x ||= y").length === 0, 'scanner ignores strings and comments');
+  for (const w of offenders(SOURCE)) check(false, 'index.html script uses ' + w);
+  console.log('  no ES2019+ syntax in ' + stripCode(SOURCE).length + ' chars of code');
+}
 console.log(`\n${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

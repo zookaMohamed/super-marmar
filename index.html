@@ -362,9 +362,9 @@ function drawSprite(spr, px, py, ps, flip) {
 //    (x, y)  = bottom-centre of the character (where the feet touch)
 //    height  = on-screen height in px
 //    opts    = { flip: bool (mirror horizontally), alpha: 0..1 }
-//  Every story/menu character goes through this one function, so real art
-//  can be plugged in later by filling CHAR_ART (see below) — nothing else
-//  needs to change.
+//  Every story/menu character goes through this one function. It draws the
+//  painted sprite from CHAR_ART (loaded from assets/sprites, see loadArt) and
+//  falls back to the pixel grid / placeholder blob when that art is missing.
 // ============================================================
 const CHARS = {
   // eyes: [col, row, w, h] grid cells of each eye, used by the pose overlays
@@ -385,21 +385,170 @@ const CHARS = {
   hangyodon:   { name: 'Hangyodon',   color: '#7fc8c0', accent: '#2f6f78' },
 };
 
-// Optional real art, filled in later:  CHAR_ART[name] = { default: src, [pose]: src }
-// where src is a loaded Image/canvas, or { img, sx, sy, sw, sh } for a frame of
-// a sprite sheet. The image is scaled to `height` keeping its aspect ratio and
-// drawn bottom-centred on (x, y). Missing poses fall back to `default`, and a
-// character with no (loaded) art falls back to the pixel grid / placeholder.
+// Real art, filled in by publishArt() below:
+//   CHAR_ART[name] = { default: src, any: src, [pose]: src }
+// where src is a loaded Image/canvas, or { img, sx, sy, sw, sh, facing } for a
+// frame. The image is scaled to `height` keeping its aspect ratio and drawn
+// bottom-centred on (x, y). A missing pose falls back to `default`, then to
+// `any` (any loaded sprite of that character), and a character with no loaded
+// art falls back to the pixel grid / placeholder.
 const CHAR_ART = {};
 
 function charArtFrame(name, pose) {
   const set = CHAR_ART[name];
   if (!set) return null;
-  const src = set[pose] || set.default;
+  const src = set[pose] || set.default || set.any;
   if (!src) return null;
   const f = src.img ? src : { img: src, sx: 0, sy: 0, sw: src.naturalWidth || src.width, sh: src.naturalHeight || src.height };
   const ok = f.img && (f.img.complete === undefined || f.img.complete) && f.sw > 0 && f.sh > 0;
   return ok ? f : null;
+}
+
+// ---------- sprite art (assets/sprites, made by tools/extract_sprites.py) ----------
+// A copy of assets/sprites/manifest.json — name: [w, h, facing]; file = name + '.png'.
+// Embedded (not fetched) so the game also works when index.html is opened via file://.
+// tests/smoke.mjs checks it still matches manifest.json.
+const SPRITE_MANIFEST = {
+  marmar_idle:[304,192,"front"], marmar_side:[167,192,"right"], marmar_happy:[333,192,"front"],
+  marmar_sit:[317,192,"front"], marmar_float:[423,192,"front"], marmar_jump:[304,192,"front"],
+  hellokitty_idle:[151,192,"front"], hellokitty_wave:[148,192,"front"], hellokitty_jump:[152,192,"front"],
+  hellokitty_sit:[170,192,"front"], kuromi_idle:[162,192,"front"], kuromi_side:[123,192,"right"],
+  kuromi_angry:[155,192,"front"], kuromi_happy:[154,192,"front"], kuromi_sit:[161,192,"front"],
+  mymelody_idle:[104,192,"front"], mymelody_wave:[140,192,"front"], mymelody_cheer:[119,192,"front"],
+  mymelody_sit:[114,192,"front"], pompompurin_idle:[178,192,"front"], pompompurin_cheer:[170,192,"front"],
+  pompompurin_eat:[177,192,"front"], retsuko_idle:[139,192,"front"], retsuko_happy:[134,192,"front"],
+  retsuko_roar:[167,192,"front"], retsuko_sing:[149,192,"front"], kiki_idle:[145,192,"front"],
+  kiki_float:[147,192,"front"], kiki_star:[129,192,"front"], lala_idle:[136,192,"front"],
+  lala_float:[138,192,"front"], lala_wand:[144,192,"front"], gudetama_shell:[197,192,"front"],
+  gudetama_lounge:[451,192,"front"], gudetama_bacon:[407,192,"front"], gudetama_sigh:[217,192,"front"],
+  chococat_idle:[179,192,"front"], chococat_curious:[193,192,"front"], chococat_wave:[186,192,"front"],
+  tuxedosam_idle:[168,192,"front"], tuxedosam_cheer:[176,192,"front"], badtzmaru_idle:[129,192,"front"],
+  badtzmaru_arms:[109,192,"front"], badtzmaru_joy:[135,192,"front"], pochacco_idle:[133,192,"front"],
+  pochacco_run:[142,192,"right"], pochacco_jump:[144,192,"front"], keroppi_idle:[153,192,"front"],
+  keroppi_happy:[186,192,"front"], keroppi_jump:[161,192,"front"], hangyodon_idle:[144,192,"front"],
+  hangyodon_happy:[146,192,"front"], hangyodon_surprised:[150,192,"front"],
+};
+const SPRITE_DIR = 'assets/sprites/';
+
+// Which sprite each (character, pose) uses. `default` is used for any pose not
+// listed. Scene poses: idle happy wave cheer angry worried sit sleep, plus a few
+// art-only ones (side, jump, float, eat, roar, sing, star, wand, bacon, lounge,
+// curious, arms, joy...). The player in a level uses marmar idle/side/jump/float.
+const CHAR_POSES = {
+  marmar:      { default:'marmar_idle', idle:'marmar_idle', happy:'marmar_happy', wave:'marmar_happy',
+                 cheer:'marmar_jump', jump:'marmar_jump', float:'marmar_float', side:'marmar_side',
+                 sit:'marmar_sit', sleep:'marmar_sit', worried:'marmar_idle', angry:'marmar_idle' },
+  hellokitty:  { default:'hellokitty_idle', idle:'hellokitty_idle', wave:'hellokitty_wave',
+                 happy:'hellokitty_jump', cheer:'hellokitty_jump', jump:'hellokitty_jump',
+                 sit:'hellokitty_sit', worried:'hellokitty_idle' },
+  kuromi:      { default:'kuromi_idle', idle:'kuromi_idle', angry:'kuromi_angry', happy:'kuromi_happy',
+                 cheer:'kuromi_happy', worried:'kuromi_sit', sit:'kuromi_sit', side:'kuromi_side' },
+  mymelody:    { default:'mymelody_idle', idle:'mymelody_idle', worried:'mymelody_idle',
+                 happy:'mymelody_cheer', cheer:'mymelody_cheer', wave:'mymelody_wave', sit:'mymelody_sit' },
+  pompompurin: { default:'pompompurin_idle', idle:'pompompurin_idle', worried:'pompompurin_idle',
+                 happy:'pompompurin_cheer', cheer:'pompompurin_cheer', eat:'pompompurin_eat' },
+  retsuko:     { default:'retsuko_idle', idle:'retsuko_idle', worried:'retsuko_idle', happy:'retsuko_happy',
+                 angry:'retsuko_roar', roar:'retsuko_roar', cheer:'retsuko_sing', sing:'retsuko_sing' },
+  kiki:        { default:'kiki_idle', idle:'kiki_idle', angry:'kiki_idle', worried:'kiki_idle',
+                 happy:'kiki_star', star:'kiki_star', cheer:'kiki_float', float:'kiki_float' },
+  lala:        { default:'lala_idle', idle:'lala_idle', angry:'lala_idle', worried:'lala_idle',
+                 happy:'lala_wand', wand:'lala_wand', cheer:'lala_float', float:'lala_float' },
+  gudetama:    { default:'gudetama_shell', idle:'gudetama_shell', happy:'gudetama_shell',
+                 sleep:'gudetama_lounge', lounge:'gudetama_lounge', bacon:'gudetama_bacon',
+                 worried:'gudetama_sigh', sigh:'gudetama_sigh' },
+  chococat:    { default:'chococat_idle', idle:'chococat_idle', happy:'chococat_wave', wave:'chococat_wave',
+                 cheer:'chococat_wave', worried:'chococat_curious', curious:'chococat_curious' },
+  tuxedosam:   { default:'tuxedosam_idle', idle:'tuxedosam_idle', wave:'tuxedosam_cheer',
+                 happy:'tuxedosam_cheer', cheer:'tuxedosam_cheer' },
+  badtzmaru:   { default:'badtzmaru_arms', idle:'badtzmaru_arms', angry:'badtzmaru_arms', arms:'badtzmaru_arms',
+                 worried:'badtzmaru_idle', happy:'badtzmaru_joy', cheer:'badtzmaru_joy', joy:'badtzmaru_joy' },
+  pochacco:    { default:'pochacco_idle', idle:'pochacco_idle', happy:'pochacco_jump', cheer:'pochacco_jump',
+                 jump:'pochacco_jump', run:'pochacco_run' },
+  keroppi:     { default:'keroppi_idle', idle:'keroppi_idle', happy:'keroppi_happy', cheer:'keroppi_jump',
+                 jump:'keroppi_jump' },
+  hangyodon:   { default:'hangyodon_idle', idle:'hangyodon_idle', happy:'hangyodon_happy', cheer:'hangyodon_happy',
+                 worried:'hangyodon_surprised', surprised:'hangyodon_surprised' },
+};
+
+// Loader: every sprite is requested at start-up. Each one that loads is wired
+// into CHAR_ART for all the (character, pose) pairs that use it; one that fails
+// is simply left out, so that pose falls back to the character's default sprite,
+// then to the pixel grid / placeholder. The start screen shows "Loading…" until
+// every image has settled or ART_TIMEOUT_MS has passed, whichever comes first.
+const ART_TIMEOUT_MS = 4000;
+const artLoad = { total: 0, loaded: 0, failed: 0, startedAt: null };
+function artSettled() { return artLoad.loaded + artLoad.failed >= artLoad.total; }
+function artReady() {
+  if (artSettled()) return true;
+  if (artLoad.startedAt === null) artLoad.startedAt = performance.now();
+  return performance.now() - artLoad.startedAt >= ART_TIMEOUT_MS;
+}
+// Loaded images wait in artLoaded until publishArt() wires them into CHAR_ART.
+// That only happens at safe moments (on the start screen, and when a scene,
+// world or menu screen begins), so a late image never pops in mid-scene.
+const artLoaded = {};          // sprite name → loaded Image
+let artPublished = 0;          // how many of artLoaded are already in CHAR_ART
+function publishArt() {
+  const names = Object.keys(artLoaded);
+  if (names.length === artPublished) return;
+  artPublished = names.length;
+  for (const name of Object.keys(CHAR_POSES)) {
+    const poses = CHAR_POSES[name];
+    const set = {};
+    for (const pose of Object.keys(poses)) {
+      const img = artLoaded[poses[pose]];
+      if (!img) continue;
+      const m = SPRITE_MANIFEST[poses[pose]];
+      set[pose] = { img: img, sx: 0, sy: 0, sw: img.naturalWidth || img.width,
+                    sh: img.naturalHeight || img.height, facing: m ? m[2] : 'front', sprite: poses[pose] };
+      if (!set.any) set.any = set[pose];           // first loaded sprite, in CHAR_POSES order
+    }
+    if (set.any) CHAR_ART[name] = set; else delete CHAR_ART[name];
+  }
+}
+function loadArt() {
+  if (typeof Image === 'undefined') return;        // no images (e.g. tests without a stub)
+  Object.keys(SPRITE_MANIFEST).forEach(sprite => {
+    artLoad.total++;
+    const img = new Image();
+    img.onload = () => { artLoad.loaded++; artLoaded[sprite] = img; };
+    img.onerror = () => { artLoad.failed++; };
+    img.src = SPRITE_DIR + sprite + '.png';
+  });
+}
+loadArt();
+
+// Draw an art frame scaled to height h, bottom-centred on (x, y).
+function drawArtFrame(f, x, y, h, flip) {
+  const w = h * f.sw / f.sh;
+  ctx.save();
+  if (flip) { ctx.translate(x, 0); ctx.scale(-1, 1); x = 0; }
+  ctx.imageSmoothingEnabled = true;    // painted art scales smoothly (pixel grids stay crisp)
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(f.img, f.sx, f.sy, f.sw, f.sh, x - w / 2, y - h, w, h);
+  ctx.restore();
+}
+
+// Painted-art size tweaks per character (multiplies the requested height), so
+// the cast reads at one consistent scale: Marmar's big ears make her look larger
+// than her friends at the same sprite height.
+const ART_SCALE = { marmar: 0.9 };
+
+// Height a character's art is really drawn at for a requested height h:
+// ART_SCALE applied, then shrunk (keeping the aspect) to fit maxW if given.
+function charDrawHeight(name, pose, h, maxW) {
+  const art = charArtFrame(name, pose || 'idle');
+  if (!art) return h;
+  h *= ART_SCALE[name] || 1;
+  if (maxW && h * art.sw / art.sh > maxW) h = maxW * art.sh / art.sw;
+  return h;
+}
+
+// On-screen width of a character drawn at height h (art aspect, or the grid/blob size).
+function charWidth(name, pose, h, maxW) {
+  const art = charArtFrame(name, pose || 'idle');
+  return art ? charDrawHeight(name, pose, h, maxW) * art.sw / art.sh
+             : h * (CHARS[name] && CHARS[name].grid ? 16 / 15 : 0.8);
 }
 
 function drawCharacter(name, pose, x, y, height, opts) {
@@ -407,18 +556,17 @@ function drawCharacter(name, pose, x, y, height, opts) {
   const info = CHARS[name];
   if (!info) return;
   pose = pose || 'idle';
-  let h = height;
+  const art = charArtFrame(name, pose);
+  // opts.maxW: shrink (keeping the aspect) so a wide sprite fits e.g. a portrait box
+  const h = charDrawHeight(name, pose, height, opts.maxW);
   // tiny shared pose motion so even static art feels alive
   if (pose === 'cheer') y -= Math.abs(Math.sin(performance.now() / 160)) * h * 0.08;
   ctx.save();
   if (opts.alpha !== undefined) ctx.globalAlpha *= opts.alpha;
-  const art = charArtFrame(name, pose);
   if (art) {
-    const w = h * art.sw / art.sh;
-    if (opts.flip) { ctx.translate(x, 0); ctx.scale(-1, 1); x = 0; }
-    ctx.imageSmoothingEnabled = true;    // painted art scales smoothly (restored below)
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(art.img, art.sx, art.sy, art.sw, art.sh, x - w / 2, y - h, w, h);
+    // only side-facing art is mirrored: front-facing sprites keep e.g. Kitty's
+    // bow and waving paw on the side the artist drew them
+    drawArtFrame(art, x, y, h, !!opts.flip && art.facing !== 'front');
   } else if (info.grid) {
     const ps = h / 15;                   // grids are 16 rows; feet sit on row 14
     const left = x - 8 * ps, top = y - 15 * ps;
@@ -687,7 +835,7 @@ const CANDY_GROUND = ['#ff8fd0', '#ffc0e6'];
 const SCENES = {
   opening: { pages: [
     { kind:'book', bg:['#bfe9ff','#fff0f8'], props:['rainbow','hills'],
-      cast:[{who:'marmar', pose:'happy', x:400, y:250, h:70}],
+      cast:[{who:'marmar', pose:'happy', x:400, y:236, h:76}],
       caption:'Once a year, a rainbow crosses the whole valley.' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['rainbow','castle','balloons'],
       cast:[{who:'hellokitty', pose:'wave', x:220, h:110}, {who:'mymelody', pose:'happy', x:330, h:82},
@@ -730,16 +878,16 @@ const SCENES = {
   w2_end: { bg:1, ground:CANDY_GROUND,
     cast:[{who:'marmar', x:280}, {who:'pompompurin', pose:'worried', x:480, h:100, flip:true}],
     pages: [
-    { kind:'note', props:[{p:'balloon', x:380}, {p:'pan', x:690}],
+    { kind:'note', props:[{p:'balloon', x:380}, {p:'pan', x:690}, {p:'envelope', x:654, y:281, s:0.55, front:true}],
       cast:[{who:'marmar', x:280}, {who:'pompompurin', pose:'worried', x:480, h:100, flip:true},
-            {who:'gudetama', pose:'sleep', x:690, y:284, h:44}],
+            {who:'gudetama', pose:'bacon', x:690, y:286, h:46}],
       text:'Purin worries about pudding.\nBe patient with him.\nP.S. Is that Gudetama? Say hello from me.\nLove, Kitty' },
     { kind:'talk', who:'pompompurin', pose:'worried', props:[{p:'pudding', x:640}],
       text:"Fifteen friends. One pudding.\nI did the sums. It isn't enough." },
     { kind:'talk', who:'marmar', pose:'happy', props:[{p:'pudding', x:640}],
       text:'I saved my cinnamon roll for the party.\nHalf for you?' },
-    { kind:'talk', who:'pompompurin', pose:'happy', props:[{p:'pudding', x:640, ribbon:'#ff9a3c'}],
-      cast:[{who:'marmar', pose:'happy', x:280}, {who:'pompompurin', pose:'happy', x:480, h:100, flip:true}],
+    { kind:'talk', who:'pompompurin', pose:'eat', props:[{p:'pudding', x:640, ribbon:'#ff9a3c'}],
+      cast:[{who:'marmar', pose:'happy', x:280}, {who:'pompompurin', pose:'eat', x:480, h:100, flip:true}],
       text:'A snack shared is a snack with company!\nPudding first. Worry later.\nOh! The Orange Ribbon was round the pudding!' },
   ]},
 
@@ -778,24 +926,25 @@ const SCENES = {
     { kind:'talk', who:'lala', pose:'angry', props:['moons'],
       text:"Tell Kiki I'm not sorry EITHER.\n…Is he okay?" },
     { kind:'talk', who:['kiki','lala'], name:'Kiki & Lala', pose:'happy', props:['stars', {p:'ribbon', x:400, y:150, color:'#5a4bd1'}],
-      cast:[{who:'kiki', pose:'happy', x:330}, {who:'marmar', pose:'happy', x:400, h:80}, {who:'lala', pose:'happy', x:470, flip:true}],
+      cast:[{who:'kiki', pose:'happy', x:280, h:90}, {who:'marmar', pose:'happy', x:400, h:84}, {who:'lala', pose:'happy', x:520, h:90, flip:true}],
       text:"Sorry! …Jinx! Here's the Indigo Ribbon.\nA purple shooting star fell in Candy Land.\nIt looked just like an envelope!" },
   ]},
 
   // ≤4 boxes, captions included
   interlude: { bg:1, ground:CANDY_GROUND,
-    cast:[{who:'marmar', x:320}, {who:'gudetama', pose:'sleep', x:480, y:284, h:46}],
-    props:[{p:'pan', x:480}],
+    cast:[{who:'marmar', x:320}, {who:'gudetama', pose:'bacon', x:480, y:286, h:48}],
+    props:[{p:'pan', x:480}, {p:'envelope', x:442, y:281, s:0.55, front:true}],
     pages: [
     { kind:'talk', who:'marmar',
       text:'Back in Candy Land…\nGudetama, can I look at your pillow?' },
-    { kind:'talk', who:'gudetama', pose:'sleep',
+    { kind:'talk', who:'gudetama', pose:'bacon',
       text:'…meh.' },
     { kind:'book', bg:['#fff0f8','#ffd6ef'], props:[{p:'envelope', x:400, y:250, s:3}],
       cast:[],
       caption:'Under the bacon blanket: a purple envelope.\n"To Kuromi."' },
     { kind:'talk', who:'gudetama', pose:'sleep',
-      props:[{p:'pan', x:480}, {p:'envelope', x:346, y:262, s:1.2, front:true}],
+      cast:[{who:'marmar', x:320}, {who:'gudetama', pose:'sleep', x:480, y:286, h:46}],
+      props:[{p:'pan', x:480, envelope:false}, {p:'envelope', x:346, y:262, s:1.2, front:true}],
       text:'You can keep it.\nIt was lumpy anyway.' },
   ]},
 
@@ -827,35 +976,35 @@ const SCENES = {
   finale: { pages: [
     { kind:'book', bg:['#5a4a7a','#a99cc0'], ground:GREY_GROUND,
       props:['gloom', {p:'envelope', x:446, y:350, s:1.3, front:true}],
-      cast:[{who:'marmar', pose:'happy', x:400, h:110}, {who:'kuromi', pose:'worried', x:560, h:110, flip:true}],
+      cast:[{who:'marmar', pose:'happy', x:390, h:110}, {who:'kuromi', pose:'worried', x:580, h:110, flip:true}],
       caption:'"This is yours. It got lost on the way."' },
     { kind:'note', name:'Kuromi reads her invitation', bg:['#5a4a7a','#a99cc0'], ground:GREY_GROUND, props:['gloom'],
       cast:[{who:'marmar', x:300}, {who:'kuromi', x:500, flip:true}],
       text:"Dear Kuromi,\nit wouldn't be a party without you.\nLove, Hello Kitty" },
     { kind:'book', bg:['#a99cc0','#ffd9f0'], props:['confetti'],
-      cast:[{who:'marmar', pose:'happy', x:330, h:110}, {who:'kuromi', pose:'happy', x:480, h:110, flip:true}],
+      cast:[{who:'marmar', pose:'happy', x:320, h:110}, {who:'kuromi', pose:'happy', x:500, h:110, flip:true}],
       caption:'"…I was invited?"\n"You were always invited."' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['castle', {p:'ribbon', x:390, y:300, color:'#a04ce0', front:true}],
-      cast:[{who:'kuromi', pose:'worried', x:330, h:110}, {who:'hellokitty', pose:'happy', x:450, h:110, flip:true}],
+      cast:[{who:'kuromi', pose:'worried', x:320, h:110}, {who:'hellokitty', pose:'idle', x:460, h:110, flip:true}],
       caption:'"I\'m sorry I broke it. A LOT sorry."' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['ribbons'],
-      cast:[{who:'mymelody', pose:'happy', x:90, h:72}, {who:'pompompurin', pose:'happy', x:170, h:70},
-            {who:'retsuko', pose:'happy', x:250, h:72}, {who:'kiki', pose:'happy', x:325, h:62},
-            {who:'marmar', pose:'happy', x:400, h:80}, {who:'kuromi', pose:'happy', x:480, h:82},
-            {who:'hellokitty', pose:'happy', x:560, h:82}, {who:'lala', pose:'happy', x:635, h:62},
-            {who:'keroppi', pose:'happy', x:700, h:60}, {who:'pochacco', pose:'happy', x:760, h:62}],
+      cast:[{who:'mymelody', pose:'happy', x:66, h:74}, {who:'pompompurin', pose:'happy', x:127, h:70},
+            {who:'retsuko', pose:'happy', x:192, h:74}, {who:'lala', pose:'happy', x:251, h:66},
+            {who:'kiki', pose:'happy', x:306, h:66, flip:true}, {who:'marmar', pose:'happy', x:402, h:84},
+            {who:'kuromi', pose:'happy', x:509, h:82}, {who:'hellokitty', pose:'happy', x:590, h:82},
+            {who:'keroppi', pose:'happy', x:660, h:62}, {who:'pochacco', pose:'happy', x:724, h:64}],
       caption:'Everyone took a ribbon. Kuromi held the last one.' },
     { kind:'book', bg:['#bfe9ff','#fff0f8'], props:['rainbow','hills','balloons'],
       cast:[{who:'marmar', pose:'cheer', x:400, y:230, h:80}],
       caption:'And the colour came back, all at once.' },
     { kind:'talk', who:'hellokitty', pose:'wave', bg:['#ffd9f0','#d7f0ff'], props:['rainbow'],
-      cast:[{who:'marmar', pose:'happy', x:330}, {who:'hellokitty', pose:'wave', x:470, flip:true}],
+      cast:[{who:'marmar', pose:'happy', x:320}, {who:'hellokitty', pose:'wave', x:490, flip:true}],
       text:'Every Rainbow Day needs a helper.\nThis year, we had a hero!' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['rainbow','confetti'],
-      cast:[{who:'pompompurin', pose:'cheer', x:110, h:70}, {who:'mymelody', pose:'cheer', x:190, h:74},
-            {who:'kuromi', pose:'cheer', x:290, h:84}, {who:'marmar', pose:'cheer', x:400, h:120},
-            {who:'hellokitty', pose:'cheer', x:510, h:84}, {who:'retsuko', pose:'cheer', x:610, h:74},
-            {who:'badtzmaru', pose:'happy', x:690, h:70}],
+      cast:[{who:'pompompurin', pose:'cheer', x:101, h:72}, {who:'mymelody', pose:'cheer', x:178, h:76},
+            {who:'kuromi', pose:'cheer', x:258, h:86}, {who:'marmar', pose:'cheer', x:400, h:120},
+            {who:'hellokitty', pose:'cheer', x:542, h:86}, {who:'retsuko', pose:'cheer', x:627, h:76},
+            {who:'badtzmaru', pose:'happy', x:704, h:74}],
       caption:'Three cheers for Super Marmar!' },
   ]},
 };
@@ -1047,8 +1196,12 @@ function canvasPoint(e) {
 }
 
 // ---------- story flow ----------
+let pendingStart = false;          // Jump/Enter pressed during "Loading…": start when ready
 function beginGame() {
   initAudio(); startMusic();
+  if (!artReady()) { pendingStart = true; return; }   // max ART_TIMEOUT_MS, see frame()
+  pendingStart = false;
+  publishArt();
   levelIndex = 0; totalScore = 0; totalStars = 0;
   playScene('opening', () => startWorld(0));
 }
@@ -1058,7 +1211,7 @@ function startWorld(i) {
   levelIndex = i;
   loadLevel(i);
   clearInput();
-  const begin = () => { state = 'playing'; bannerTimer = 130; clearInput(); };
+  const begin = () => { publishArt(); state = 'playing'; bannerTimer = 130; clearInput(); };
   playScene(WORLDS[i].intro, begin);
 }
 
@@ -1067,7 +1220,7 @@ function reachGoal() {
   playScene(WORLDS[levelIndex].outro, showResults);
 }
 
-function showResults() { state = 'levelcomplete'; lockInput(LOCK_SCREEN_MS); sfx.win(); }
+function showResults() { publishArt(); state = 'levelcomplete'; lockInput(LOCK_SCREEN_MS); sfx.win(); }
 
 function advanceLevel() {
   initAudio(); startMusic();
@@ -1077,7 +1230,7 @@ function advanceLevel() {
   else playScene(WORLDS[levelIndex].after, () => startWorld(next));
 }
 
-function showWin() { state = 'win'; lockInput(LOCK_SCREEN_MS); sfx.win(); }
+function showWin() { publishArt(); state = 'win'; lockInput(LOCK_SCREEN_MS); sfx.win(); }
 
 function restartGame() {
   initAudio(); startMusic();
@@ -1108,6 +1261,7 @@ function inSkipBox(x, y) {
 function playScene(id, then) {
   const def = id && SCENES[id];
   if (!def || !def.pages.length) { then(); return; }
+  publishArt();                    // late art joins between scenes, never mid-scene
   scene = { id, def, pages: def.pages, idx: 0, shown: 0, then };
   state = 'scene';
   lockInput(LOCK_SCENE_MS);
@@ -1475,7 +1629,7 @@ function drawEntities(camx) {
   if (friends.length === 1) {
     drawCharacter(friends[0], 'idle', gx + 34, feet, 46, { flip: true });
   } else {
-    friends.forEach((f, i) => drawCharacter(f, 'idle', gx + 26 + i * 24, feet, 38, { flip: i > 0 }));
+    friends.forEach((f, i) => drawCharacter(f, 'idle', gx + 30 + i * 30, feet, 42, { flip: i > 0 }));
   }
   // sparkles
   ctx.fillStyle = '#fff4b0';
@@ -1503,13 +1657,33 @@ function drawHappyCloud(x, y, alpha) {
   ctx.restore();
 }
 
+// On-screen height of each painted player sprite (the hitbox stays 24x32).
+// Chosen so Marmar's head and body read the same size in every pose: her ears
+// make the sprites very different widths (side ~43px, idle/jump ~73, float ~88).
+const PLAYER_ART_H = { marmar_side: 50, marmar_idle: 46, marmar_jump: 46, marmar_float: 40 };
+const PLAYER_ART_H_DEFAULT = 46;
+
+// Which sprite pose the player shows: walking, standing, rising or falling.
+function playerPose(p) {
+  if (!p.onGround) return p.vy < 0 ? 'jump' : 'float';
+  return p.vx !== 0 ? 'side' : 'idle';
+}
+
 function drawPlayer(camx) {
   if (player.invuln > 0 && Math.floor(player.invuln/4)%2===0) return; // blink
   const px = player.x - camx;
   let py = player.y;
   // tiny walk bob
   if (player.vx !== 0 && player.onGround) py += Math.sin(player.walkAnim)*1.5;
-  drawSprite(SPR_MARMAR, px-4, py, 2, player.facing < 0);
+  // painted art: feet on the hitbox bottom, centred on the hitbox (the ears may
+  // overhang it sideways; the hitbox itself is unchanged)
+  const art = charArtFrame('marmar', playerPose(player));
+  if (art) {
+    const h = PLAYER_ART_H[art.sprite] || PLAYER_ART_H_DEFAULT;
+    drawArtFrame(art, px + player.w/2, py + player.h, h, player.facing < 0 && art.facing !== 'front');
+    return;
+  }
+  drawSprite(SPR_MARMAR, px-4, py, 2, player.facing < 0);   // pixel-grid fallback
 }
 
 function drawHUD() {
@@ -1597,6 +1771,7 @@ const UI_TEXT = {
   winSubtitle:  ['The rainbow is tied again! 🌈', 26],
   againPrompt:  ['▶  Tap Jump or press ENTER to play again', 22],
   gudetama:     ['"…is it over? Can I go back to sleep."', 20],
+  loading:      ['Loading…', 22],
 };
 function uiFont(key, weight) { return (weight || 'bold') + ' ' + UI_TEXT[key][1] + 'px ' + FONT; }
 function uiText(key, x, y, weight) { ctx.font = uiFont(key, weight); ctx.fillText(UI_TEXT[key][0], x, y); }
@@ -1638,10 +1813,29 @@ function drawStartScreen() {
   uiText('startLine1', VIEW_W/2, 322, 'normal');
   uiText('startLine2', VIEW_W/2, 348, 'normal');
 
-  ctx.globalAlpha = pulse();
-  ctx.fillStyle = '#ff3d96'; uiText('startPrompt', VIEW_W/2, 410);
-  ctx.globalAlpha = 1;
+  if (artReady()) {
+    ctx.globalAlpha = pulse();
+    ctx.fillStyle = '#ff3d96'; uiText('startPrompt', VIEW_W/2, 410);
+    ctx.globalAlpha = 1;
+  } else {
+    drawLoading(VIEW_W/2, 410);
+  }
   ctx.textAlign='left';
+}
+
+// "Loading…" pill with three bouncing hearts, shown until the sprites are ready
+function drawLoading(cx, cy) {
+  const n = Math.max(1, artLoad.total), done = artLoad.loaded + artLoad.failed;
+  textPill(UI_TEXT.loading[0], uiFont('loading'), cx, cy, 70, 44);
+  ctx.fillStyle = '#a23a78'; uiText('loading', cx + 22, cy);
+  ctx.font = uiFont('loading');
+  const left = cx + 22 - ctx.measureText(UI_TEXT.loading[0]).width / 2 - 62;
+  for (let i = 0; i < 3; i++) {
+    const hop = Math.abs(Math.sin(performance.now() / 220 + i * 0.9)) * 6;
+    ctx.globalAlpha = done / n > i / 3 ? 1 : 0.35;
+    drawSprite(SPR_HEART, left + i * 18, cy - 10 - hop, 2, false);
+  }
+  ctx.globalAlpha = 1;
 }
 
 function drawWorldFrame() {
@@ -1717,10 +1911,15 @@ function drawWin() {
     ctx.globalAlpha = 1;
   }
   // after the credits...
-  const gy = VIEW_H - 34;
-  const gw = textPill(UI_TEXT.gudetama[0], uiFont('gudetama', 'italic bold'), VIEW_W/2 + 24, gy, 18, 40);
-  drawCharacter('gudetama', 'sleep', VIEW_W/2 + 24 - gw/2 - 26, gy + 18, 40);
-  ctx.fillStyle = '#7a6a80'; uiText('gudetama', VIEW_W/2 + 24, gy, 'italic bold');
+  // lounging Gudetama + his line, centred together as one group
+  const gy = VIEW_H - 34, gh = 40;
+  const sw = charWidth('gudetama', 'sleep', gh) - 8;      // tucks a little under the pill
+  ctx.font = uiFont('gudetama', 'italic bold');
+  const pw = ctx.measureText(UI_TEXT.gudetama[0]).width + 36;
+  const pcx = VIEW_W/2 + sw/2;
+  drawCharacter('gudetama', 'sleep', pcx - pw/2 - sw/2 + 4, gy + 19, gh);
+  textPill(UI_TEXT.gudetama[0], uiFont('gudetama', 'italic bold'), pcx, gy, 18, 40);
+  ctx.fillStyle = '#7a6a80'; uiText('gudetama', pcx, gy, 'italic bold');
   ctx.textAlign = 'left';
 }
 
@@ -1784,6 +1983,10 @@ function drawSceneBackdrop(bg, ground, stageY) {
   for (let x = 6; x < VIEW_W; x += 40) ctx.fillRect(x, stageY + 2, 8, 3);
 }
 
+// v, or d when v is undefined/null (stands in for `??`: the script stays ES2018
+// so it parses on older iPads — tests/smoke.mjs checks for newer syntax)
+function orDefault(v, d) { return v === undefined || v === null ? d : v; }
+
 // Simple drawn scenery. p is a name, or { p:name, x, y, s } to place/scale it.
 function drawProp(p, stageY) {
   const o = typeof p === 'string' ? { p } : p;
@@ -1795,7 +1998,7 @@ function drawProp(p, stageY) {
       const cols = ['#ff9ec4','#ffcf9e','#fff59e','#b6f0a8','#a8d8ff','#c3b6ff','#d0a6ff'];
       for (let i = 0; i < cols.length; i++) {
         ctx.beginPath(); ctx.strokeStyle = cols[i]; ctx.lineWidth = 14;
-        ctx.arc(x ?? VIEW_W/2, y ?? VIEW_H + 80, 330 - i*14, Math.PI, 2*Math.PI); ctx.stroke();
+        ctx.arc(orDefault(x, VIEW_W/2), orDefault(y, VIEW_H + 80), 330 - i*14, Math.PI, 2*Math.PI); ctx.stroke();
       }
       break;
     }
@@ -1804,7 +2007,7 @@ function drawProp(p, stageY) {
       for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.ellipse(i*200, gy + 10, 150, 70, 0, 0, Math.PI*2); ctx.fill(); }
       break;
     case 'castle': {
-      const cx = x ?? 600, base = y ?? gy;
+      const cx = orDefault(x, 600), base = orDefault(y, gy);
       ctx.fillStyle = '#ffc6e6'; ctx.fillRect(cx - 70, base - 150, 140, 150);
       ctx.fillStyle = '#ffb0dc'; ctx.fillRect(cx - 95, base - 200, 40, 200); ctx.fillRect(cx + 55, base - 200, 40, 200);
       ctx.fillStyle = '#c86fb8';
@@ -1816,7 +2019,7 @@ function drawProp(p, stageY) {
       break;
     }
     case 'bow': {   // the Great Bow, coming loose on the tower
-      const cx = x ?? 675, cy = y ?? 150;
+      const cx = orDefault(x, 675), cy = orDefault(y, 150);
       const cols = ['#ff7a8a','#ffb36b','#ffe066','#8fdc7a','#7ab8ff','#8a7aff','#c07aff'];
       cols.forEach((c, i) => {
         ctx.strokeStyle = c; ctx.lineWidth = 5;
@@ -1852,18 +2055,18 @@ function drawProp(p, stageY) {
       }
       break;
     case 'purpleBalloon': {
-      const bx = (x ?? 660) + Math.sin(now/400)*10, by = (y ?? 120) - (now/80 % 40);
+      const bx = orDefault(x, 660) + Math.sin(now/400)*10, by = orDefault(y, 120) - (now/80 % 40);
       ctx.strokeStyle = '#7a5a6a'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(bx, by + 16); ctx.lineTo(bx - 4, by + 60); ctx.stroke();
       ctx.fillStyle = '#9b59d0'; ctx.beginPath(); ctx.ellipse(bx, by, 13, 16, 0, 0, Math.PI*2); ctx.fill();
       drawEnvelope(bx - 4, by + 64, 0.7);
       break;
     }
-    case 'balloon': drawKittyBalloon(x ?? 590, y ?? gy, (y ?? gy) - 110, 16); break;
-    case 'envelope': drawEnvelope(x ?? 400, y ?? 300, s); break;
-    case 'ribbon': drawRibbonBow(x ?? 400, y ?? 150, o.color || '#ff4d5e', s); break;
+    case 'balloon': drawKittyBalloon(orDefault(x, 590), orDefault(y, gy), orDefault(y, gy) - 110, 16); break;
+    case 'envelope': drawEnvelope(orDefault(x, 400), orDefault(y, 300), s); break;
+    case 'ribbon': drawRibbonBow(orDefault(x, 400), orDefault(y, 150), o.color || '#ff4d5e', s); break;
     case 'pudding': {
-      const px = x ?? 640, base = y ?? gy;
+      const px = orDefault(x, 640), base = orDefault(y, gy);
       ctx.fillStyle = '#ffe08a';
       ctx.beginPath(); ctx.moveTo(px - 60, base); ctx.lineTo(px - 42, base - 80); ctx.lineTo(px + 42, base - 80); ctx.lineTo(px + 60, base); ctx.closePath(); ctx.fill();
       if (o.ribbon) {   // a ribbon tied round it like a bow on a present
@@ -1875,17 +2078,17 @@ function drawProp(p, stageY) {
       break;
     }
     case 'pan': {   // Gudetama's frying pan + bacon blanket with a purple corner
-      const px = x ?? 480, base = y ?? gy;
+      const px = orDefault(x, 480), base = orDefault(y, gy);
       ctx.fillStyle = '#4a444c';
       ctx.fillRect(px + 44, base - 10, 50, 7);
       ctx.beginPath(); ctx.ellipse(px, base - 6, 50, 10, 0, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = '#9b59d0'; ctx.fillRect(px - 40, base - 20, 12, 10);
+      if (o.envelope !== false) { ctx.fillStyle = '#9b59d0'; ctx.fillRect(px - 40, base - 20, 12, 10); }
       ctx.fillStyle = '#e8836b'; roundRect(px - 34, base - 22, 62, 12, 5); ctx.fill();
       ctx.fillStyle = '#ffd0c0'; ctx.fillRect(px - 28, base - 18, 50, 3);
       break;
     }
     case 'vane': {
-      const vx = x ?? 640, base = y ?? gy;
+      const vx = orDefault(x, 640), base = orDefault(y, gy);
       ctx.fillStyle = '#6a6070'; ctx.fillRect(vx - 3, base - 150, 6, 150);
       ctx.beginPath(); ctx.moveTo(vx - 40, base - 140); ctx.lineTo(vx + 30, base - 140); ctx.lineTo(vx + 30, base - 150); ctx.closePath(); ctx.fill();
       ctx.strokeStyle = '#7a5a6a'; ctx.lineWidth = 1.5;
@@ -1997,8 +2200,13 @@ function drawScene() {
       ctx.fillStyle = '#ffe3f3';
       roundRect(b.x + 10, b.y + 10, 112, b.h - 20, 14); ctx.fill();
       const who = Array.isArray(page.who) ? page.who : [page.who];
-      if (who.length === 1) drawCharacter(who[0], page.pose, px, py, 104);
-      else who.forEach((w, i) => drawCharacter(w, page.pose, px - 24 + i*48, py, 80, { flip: i > 0 }));
+      // maxW keeps wide sprites (Marmar's ears, lounging Gudetama) inside the portrait
+      // box; a sprite shrunk that way sits a little higher, nearer the box's middle
+      if (who.length === 1) {
+        const ph = charDrawHeight(who[0], page.pose, 104, 104);
+        drawCharacter(who[0], page.pose, px, py - (104 - ph) * 0.4, 104, { maxW: 104 });
+      }
+      else who.forEach((w, i) => drawCharacter(w, page.pose, px - 25 + i*50, py, 84, { flip: i > 0, maxW: 54 }));
     }
     // speaker name
     const name = page.name || (note ? 'A balloon note from Kitty' : (Array.isArray(page.who) ? page.who.map(w => CHARS[w].name).join(' & ') : CHARS[page.who].name));
@@ -2043,7 +2251,30 @@ function updateScene() {
 // ============================================================
 //  MAIN LOOP
 // ============================================================
+// Crisp on high-DPI screens: the backing store is 1x or 2x the 800x480 game
+// size — enough to cover the canvas's real device pixels, rounded up, capped at
+// 2x — and everything is drawn in 800x480 game coordinates through a scale
+// transform. The CSS keeps `image-rendering: pixelated` only while the browser
+// scales the backing store by an exact whole number; otherwise ('auto') it
+// smooths, so an uneven scale doesn't make some pixels fatter than others.
+let renderScale = 1, renderPixelated = null;
+function fitBackingStore() {
+  const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+  const shown = (canvas.clientWidth || VIEW_W) * dpr;        // device pixels across
+  const k = Math.max(1, Math.min(2, Math.ceil(shown / VIEW_W - 0.01)));
+  if (k !== renderScale) { renderScale = k; canvas.width = VIEW_W * k; canvas.height = VIEW_H * k; }
+  const ratio = shown / (VIEW_W * k);
+  const exact = ratio >= 0.99 && Math.abs(ratio - Math.round(ratio)) < 0.01;
+  if (exact !== renderPixelated && canvas.style) {
+    renderPixelated = exact;
+    canvas.style.imageRendering = exact ? '' : 'auto';         // '' → the stylesheet's pixelated
+  }
+  ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+  ctx.imageSmoothingEnabled = false;   // pixel grids stay crisp; art turns smoothing on itself
+}
+
 function frame() {
+  fitBackingStore();
   ctx.clearRect(0,0,VIEW_W,VIEW_H);
   if (state === 'playing') {
     update();
@@ -2051,6 +2282,7 @@ function frame() {
   } else if (state === 'scene') {
     updateScene();
   }
+  if (state === 'start' && artReady()) { publishArt(); if (pendingStart) beginGame(); }
   if (state === 'start') drawStartScreen();
   else if (state === 'playing') { drawWorldFrame(); drawHUD(); }
   else if (state === 'scene') drawScene();
@@ -2068,7 +2300,10 @@ window.__game = {
   get totalScore() { return totalScore; },
   get musicOn() { return musicOn; },
   get inputLocked() { return inputLocked(); },
-  player, SCENES, WORLDS, LEVELS, CHARS, CHAR_ART, SCENE_LAYOUT, SKIP_BOX, UI_TEXT,
+  get artLoad() { return { ...artLoad }; },
+  player, SCENES, WORLDS, LEVELS, CHARS, CHAR_ART, CHAR_POSES, SPRITE_MANIFEST, SCENE_LAYOUT, SKIP_BOX, UI_TEXT,
+  STAGE_Y, PLAYER_ART_H, PLAYER_ART_H_DEFAULT, playerPose, charArtFrame, charWidth, charDrawHeight,
+  get renderScale() { return renderScale; },
   LOCK_SCENE_MS, LOCK_SCREEN_MS, VIEW_W, wordsPerLineLimit: 12,
 };
 

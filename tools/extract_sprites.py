@@ -15,7 +15,8 @@ around one pose. Inside that box:
      large enclosed pockets of pure background colour (gaps between arms/legs);
   3. the largest foreground blob is kept, plus any other blob within `near`
      px of it (whiskers, ears, flames...), so sparkles/hearts/labels drop out;
-  4. the result is trimmed, scaled to 96 px tall and given a hard 0/255 alpha.
+  4. the result is trimmed, scaled to HEIGHT (192) px tall (2x the
+     largest on-screen size, so they stay crisp on high-DPI screens) and given a hard 0/255 alpha.
 """
 import argparse
 import json
@@ -29,7 +30,7 @@ from scipy import ndimage as ndi
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "new-artwork")
 OUT = os.path.join(ROOT, "assets", "sprites")
-HEIGHT = 96
+HEIGHT = 192
 
 
 def sheet(n):
@@ -210,8 +211,8 @@ def extract(name, spec):
 
 
 def contact(sprites, path):
-    cols, cell = 6, 230
     names = list(sprites)
+    cols, cell = 6, max(max(sp.width for sp in sprites.values()), HEIGHT) + 30
     rows = (len(names) + cols - 1) // cols
     sheet_im = Image.new("RGB", (cols * cell * 2, rows * (cell + 14)), (40, 40, 48))
     from PIL import ImageDraw
