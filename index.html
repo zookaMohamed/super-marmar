@@ -62,6 +62,7 @@
       0 24px 60px rgba(36, 22, 42, 0.38),
       0 0 42px rgba(255, 61, 158, 0.34);
     background: #bfe3ff;
+    width: min(100%, 880px); /* fallback for browsers without dvh (iOS < 15.4) */
     width: min(100%, 880px, calc((100dvh - 136px) * 1.6667));
     height: auto;
     aspect-ratio: 5 / 3;
@@ -991,7 +992,7 @@ const SCENES = {
     { kind:'talk', who:'marmar', pose:'happy',
       props:['gloom', {p:'envelope', x:306, y:262, s:1.2, front:true}],
       cast:[{who:'marmar', pose:'happy', x:280}, {who:'kuromi', pose:'worried', x:500, flip:true}],
-      text:'Ears up, Marmar.\nWait, Kuromi! I have something for you.' },
+      text:'(Ears up!)\nWait, Kuromi! I have something for you.' },
   ]},
 
   finale: { pages: [
@@ -1014,7 +1015,7 @@ const SCENES = {
             {who:'kiki', pose:'happy', x:306, h:66, flip:true}, {who:'marmar', pose:'happy', x:402, h:84},
             {who:'kuromi', pose:'happy', x:509, h:82}, {who:'hellokitty', pose:'happy', x:590, h:82},
             {who:'keroppi', pose:'happy', x:660, h:62}, {who:'pochacco', pose:'happy', x:724, h:64}],
-      caption:'Everyone took a ribbon. Kuromi held the last one.' },
+      caption:'Pochacco and Keroppi brought yellow and green.\nKuromi held the last one.' },
     { kind:'book', bg:['#bfe9ff','#fff0f8'], props:['rainbow','hills','balloons'],
       cast:[{who:'marmar', pose:'cheer', x:400, y:230, h:80}],
       caption:'And the colour came back, all at once.' },
