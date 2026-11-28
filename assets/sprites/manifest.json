@@ -1,0 +1,320 @@
+{
+  "marmar_idle": {
+    "file": "marmar_idle.png",
+    "w": 152,
+    "h": 96,
+    "facing": "front"
+  },
+  "marmar_side": {
+    "file": "marmar_side.png",
+    "w": 83,
+    "h": 96,
+    "facing": "right"
+  },
+  "marmar_happy": {
+    "file": "marmar_happy.png",
+    "w": 167,
+    "h": 96,
+    "facing": "front"
+  },
+  "marmar_sit": {
+    "file": "marmar_sit.png",
+    "w": 159,
+    "h": 96,
+    "facing": "front"
+  },
+  "marmar_float": {
+    "file": "marmar_float.png",
+    "w": 212,
+    "h": 96,
+    "facing": "front"
+  },
+  "marmar_jump": {
+    "file": "marmar_jump.png",
+    "w": 152,
+    "h": 96,
+    "facing": "front"
+  },
+  "hellokitty_idle": {
+    "file": "hellokitty_idle.png",
+    "w": 76,
+    "h": 96,
+    "facing": "front"
+  },
+  "hellokitty_wave": {
+    "file": "hellokitty_wave.png",
+    "w": 74,
+    "h": 96,
+    "facing": "front"
+  },
+  "hellokitty_jump": {
+    "file": "hellokitty_jump.png",
+    "w": 76,
+    "h": 96,
+    "facing": "front"
+  },
+  "hellokitty_sit": {
+    "file": "hellokitty_sit.png",
+    "w": 85,
+    "h": 96,
+    "facing": "front"
+  },
+  "kuromi_idle": {
+    "file": "kuromi_idle.png",
+    "w": 81,
+    "h": 96,
+    "facing": "front"
+  },
+  "kuromi_side": {
+    "file": "kuromi_side.png",
+    "w": 61,
+    "h": 96,
+    "facing": "right"
+  },
+  "kuromi_angry": {
+    "file": "kuromi_angry.png",
+    "w": 77,
+    "h": 96,
+    "facing": "front"
+  },
+  "kuromi_happy": {
+    "file": "kuromi_happy.png",
+    "w": 77,
+    "h": 96,
+    "facing": "front"
+  },
+  "kuromi_sit": {
+    "file": "kuromi_sit.png",
+    "w": 81,
+    "h": 96,
+    "facing": "front"
+  },
+  "mymelody_idle": {
+    "file": "mymelody_idle.png",
+    "w": 52,
+    "h": 96,
+    "facing": "front"
+  },
+  "mymelody_wave": {
+    "file": "mymelody_wave.png",
+    "w": 70,
+    "h": 96,
+    "facing": "front"
+  },
+  "mymelody_cheer": {
+    "file": "mymelody_cheer.png",
+    "w": 59,
+    "h": 96,
+    "facing": "front"
+  },
+  "mymelody_sit": {
+    "file": "mymelody_sit.png",
+    "w": 57,
+    "h": 96,
+    "facing": "front"
+  },
+  "pompompurin_idle": {
+    "file": "pompompurin_idle.png",
+    "w": 89,
+    "h": 96,
+    "facing": "front"
+  },
+  "pompompurin_cheer": {
+    "file": "pompompurin_cheer.png",
+    "w": 85,
+    "h": 96,
+    "facing": "front"
+  },
+  "pompompurin_eat": {
+    "file": "pompompurin_eat.png",
+    "w": 88,
+    "h": 96,
+    "facing": "front"
+  },
+  "retsuko_idle": {
+    "file": "retsuko_idle.png",
+    "w": 70,
+    "h": 96,
+    "facing": "front"
+  },
+  "retsuko_happy": {
+    "file": "retsuko_happy.png",
+    "w": 67,
+    "h": 96,
+    "facing": "front"
+  },
+  "retsuko_roar": {
+    "file": "retsuko_roar.png",
+    "w": 84,
+    "h": 96,
+    "facing": "front"
+  },
+  "retsuko_sing": {
+    "file": "retsuko_sing.png",
+    "w": 74,
+    "h": 96,
+    "facing": "front"
+  },
+  "kiki_idle": {
+    "file": "kiki_idle.png",
+    "w": 73,
+    "h": 96,
+    "facing": "front"
+  },
+  "kiki_float": {
+    "file": "kiki_float.png",
+    "w": 74,
+    "h": 96,
+    "facing": "front"
+  },
+  "kiki_star": {
+    "file": "kiki_star.png",
+    "w": 65,
+    "h": 96,
+    "facing": "front"
+  },
+  "lala_idle": {
+    "file": "lala_idle.png",
+    "w": 68,
+    "h": 96,
+    "facing": "front"
+  },
+  "lala_float": {
+    "file": "lala_float.png",
+    "w": 69,
+    "h": 96,
+    "facing": "front"
+  },
+  "lala_wand": {
+    "file": "lala_wand.png",
+    "w": 72,
+    "h": 96,
+    "facing": "front"
+  },
+  "gudetama_shell": {
+    "file": "gudetama_shell.png",
+    "w": 98,
+    "h": 96,
+    "facing": "front"
+  },
+  "gudetama_lounge": {
+    "file": "gudetama_lounge.png",
+    "w": 226,
+    "h": 96,
+    "facing": "front"
+  },
+  "gudetama_bacon": {
+    "file": "gudetama_bacon.png",
+    "w": 203,
+    "h": 96,
+    "facing": "front"
+  },
+  "gudetama_sigh": {
+    "file": "gudetama_sigh.png",
+    "w": 108,
+    "h": 96,
+    "facing": "front"
+  },
+  "chococat_idle": {
+    "file": "chococat_idle.png",
+    "w": 89,
+    "h": 96,
+    "facing": "front"
+  },
+  "chococat_curious": {
+    "file": "chococat_curious.png",
+    "w": 97,
+    "h": 96,
+    "facing": "front"
+  },
+  "chococat_wave": {
+    "file": "chococat_wave.png",
+    "w": 93,
+    "h": 96,
+    "facing": "front"
+  },
+  "tuxedosam_idle": {
+    "file": "tuxedosam_idle.png",
+    "w": 84,
+    "h": 96,
+    "facing": "front"
+  },
+  "tuxedosam_cheer": {
+    "file": "tuxedosam_cheer.png",
+    "w": 88,
+    "h": 96,
+    "facing": "front"
+  },
+  "badtzmaru_idle": {
+    "file": "badtzmaru_idle.png",
+    "w": 65,
+    "h": 96,
+    "facing": "front"
+  },
+  "badtzmaru_arms": {
+    "file": "badtzmaru_arms.png",
+    "w": 55,
+    "h": 96,
+    "facing": "front"
+  },
+  "badtzmaru_joy": {
+    "file": "badtzmaru_joy.png",
+    "w": 68,
+    "h": 96,
+    "facing": "front"
+  },
+  "pochacco_idle": {
+    "file": "pochacco_idle.png",
+    "w": 66,
+    "h": 96,
+    "facing": "front"
+  },
+  "pochacco_run": {
+    "file": "pochacco_run.png",
+    "w": 71,
+    "h": 96,
+    "facing": "right"
+  },
+  "pochacco_jump": {
+    "file": "pochacco_jump.png",
+    "w": 72,
+    "h": 96,
+    "facing": "front"
+  },
+  "keroppi_idle": {
+    "file": "keroppi_idle.png",
+    "w": 77,
+    "h": 96,
+    "facing": "front"
+  },
+  "keroppi_happy": {
+    "file": "keroppi_happy.png",
+    "w": 93,
+    "h": 96,
+    "facing": "front"
+  },
+  "keroppi_jump": {
+    "file": "keroppi_jump.png",
+    "w": 81,
+    "h": 96,
+    "facing": "front"
+  },
+  "hangyodon_idle": {
+    "file": "hangyodon_idle.png",
+    "w": 72,
+    "h": 96,
+    "facing": "front"
+  },
+  "hangyodon_happy": {
+    "file": "hangyodon_happy.png",
+    "w": 73,
+    "h": 96,
+    "facing": "front"
+  },
+  "hangyodon_surprised": {
+    "file": "hangyodon_surprised.png",
+    "w": 75,
+    "h": 96,
+    "facing": "front"
+  }
+}
