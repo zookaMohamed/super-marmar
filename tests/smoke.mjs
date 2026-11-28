@@ -112,7 +112,7 @@ function settleImages(images, mode) {
 // solidAt, clearInput } as t.fn. Same code, but its top-level names are closure
 // variables (Math too) instead of vm-global lookups, so the game steps ~10x faster (used by
 // the reachability analyzer, which runs millions of real steps).
-function boot({ art = 'load', cssW = 400, dpr, fn = false } = {}) {
+function boot({ art = 'load', cssW = 400, dpr, fn = false, border = 4, doc = null, winExtra = null } = {}) {
   let now = 0;
   const images = [];
   const calls = [];
@@ -121,9 +121,9 @@ function boot({ art = 'load', cssW = 400, dpr, fn = false } = {}) {
   const cssH = cssW * 480 / 800;
   const canvas = makeTarget({
     width: 800, height: 480, style: {},
-    clientLeft: 4, clientTop: 4, clientWidth: cssW, clientHeight: cssH,
+    clientLeft: border, clientTop: border, clientWidth: cssW, clientHeight: cssH,
     getContext: () => ctx,
-    getBoundingClientRect: () => ({ left: 10, top: 20, width: cssW + 8, height: cssH + 8 }),
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: cssW + 2 * border, height: cssH + 2 * border }),
   });
   const buttons = ['left', 'right', 'mute', 'jump'].map(control => makeTarget({
     dataset: { control },
@@ -134,6 +134,7 @@ function boot({ art = 'load', cssW = 400, dpr, fn = false } = {}) {
     getElementById: (id) => (id === 'game' ? canvas : null),
     querySelectorAll: (sel) => (sel === '[data-control]' ? buttons : []),
   };
+  if (doc) Object.defineProperties(document, Object.getOwnPropertyDescriptors(doc(document)));
   const win = makeTarget();
   const sandbox = {
     document, console, Math, Date, JSON,
@@ -144,6 +145,7 @@ function boot({ art = 'load', cssW = 400, dpr, fn = false } = {}) {
   };
   Object.assign(win, sandbox);
   if (dpr) win.devicePixelRatio = dpr;
+  if (winExtra) Object.defineProperties(win, Object.getOwnPropertyDescriptors(winExtra));
   sandbox.window = win;
   sandbox.addEventListener = win.addEventListener;
   const context = vm.createContext(sandbox);
@@ -171,7 +173,7 @@ function boot({ art = 'load', cssW = 400, dpr, fn = false } = {}) {
     },
     tapCanvas(x, y) {   // x, y in canvas (800x480) coordinates → client coords
       const k = cssW / 800;
-      const ev = { clientX: 10 + 4 + x * k, clientY: 20 + 4 + y * k, pointerId: 1, preventDefault() {} };
+      const ev = { clientX: 10 + border + x * k, clientY: 20 + border + y * k, pointerId: 1, preventDefault() {} };
       canvas.dispatch('pointerdown', ev);
     },
     holdJumpButton(down) {
@@ -1899,6 +1901,236 @@ section('backing store: no reallocation churn');
     t.frame(120);
     t.key('Enter'); t.frame(120);
     check(sets <= 1, `css ${cssW}px @${dpr}x: backing store set ${sets} time(s) in 240 frames (width ${w})`);
+  }
+}
+
+section('home-screen app: manifest, icons, meta tags');
+{
+  const isRelative = (u) => !!u && !/^(\/|[a-z]+:)/i.test(u);
+  const mfPath = join(root, 'manifest.webmanifest');
+  check(existsSync(mfPath), 'manifest.webmanifest exists');
+  const mf = existsSync(mfPath) ? JSON.parse(readFileSync(mfPath, 'utf8')) : {};
+  check(mf.short_name === 'Marmar' && /Marmar/.test(mf.name || ''), 'manifest names the game (short_name Marmar)');
+  check(mf.display === 'fullscreen' || mf.display === 'standalone', 'manifest display is fullscreen/standalone');
+  check(mf.orientation === 'landscape', 'manifest asks for landscape');
+  check(typeof mf.id === 'string' && isRelative(mf.id), 'manifest has a relative id');
+  check(isRelative(mf.start_url) && isRelative(mf.scope), 'manifest start_url/scope are relative (works under /super-marmar/)');
+  check(!!mf.background_color && !!mf.theme_color, 'manifest has background + theme colours');
+  const icons = mf.icons || [];
+  for (const want of [192, 512]) {
+    const ic = icons.find(i => i.sizes === want + 'x' + want && /any/.test(i.purpose || 'any'));
+    check(!!ic, 'manifest lists a ' + want + 'px icon');
+    if (!ic) continue;
+    check(isRelative(ic.src), want + 'px icon path is relative: ' + ic.src);
+    const f = join(root, ic.src);
+    const sz = existsSync(f) ? pngSize(f) : null;
+    check(!!sz && sz.w === want && sz.h === want, want + 'px icon file exists and is ' + want + 'x' + want);
+  }
+  const mask = icons.filter(i => i.purpose === 'maskable');
+  check(mask.length >= 1, 'manifest has a maskable icon');
+  for (const ic of mask) { const f = join(root, ic.src); const sz = existsSync(f) ? pngSize(f) : null; check(isRelative(ic.src) && !!sz && ic.sizes === sz.w + 'x' + sz.h, 'maskable icon ' + ic.src + ' exists at ' + ic.sizes); }
+  const links = [...html.matchAll(/<link\b[^>]*>/g)].map(m => m[0]);
+  const href = (rel) => { const l = links.find(x => new RegExp('rel="' + rel + '"').test(x)); const m = l && /href="([^"]+)"/.exec(l); return m ? m[1] : null; };
+  for (const rel of ['manifest', 'apple-touch-icon', 'icon']) {
+    const h = href(rel);
+    check(isRelative(h), '<link rel="' + rel + '"> has a relative href (' + h + ')');
+    check(!!h && existsSync(join(root, h)), '<link rel="' + rel + '"> file exists');
+  }
+  for (const name of ['apple-mobile-web-app-capable', 'mobile-web-app-capable', 'apple-mobile-web-app-status-bar-style', 'theme-color']) {
+    check(new RegExp('<meta name="' + name + '" content="[^"]+"').test(html), '<meta name="' + name + '"> present');
+  }
+  check(/name="apple-mobile-web-app-status-bar-style" content="black-translucent"/.test(html), 'status bar style is black-translucent');
+}
+
+section('CSS: every dvh declaration has a non-dvh fallback just before it');
+{
+  const css = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  let n = 0;
+  for (const block of css.split(/[{}]/)) {
+    const decls = block.split(';').map(d => d.trim()).filter(d => /^[-a-z]+\s*:/.test(d));
+    decls.forEach((d, i) => {
+      if (!/dvh/.test(d)) return;
+      n++;
+      const prop = d.split(':')[0].trim();
+      const prev = decls[i - 1];
+      check(!!prev && prev.split(':')[0].trim() === prop && !/dvh/.test(prev), 'dvh fallback missing before "' + d + '"');
+    });
+  }
+  check(n >= 4, 'found the dvh declarations (' + n + ')');
+  console.log('  ' + n + ' dvh declarations, each after a fallback');
+}
+
+section('touch layout: canvas maximised, controls clear of HUD/Skip');
+{
+  const t = boot();
+  const layout = t.game.computeLayout, B = t.game.FRAME_B;
+  const VIEWS = [
+    [844, 390], [932, 430], [1000, 460], [740, 360], [390, 844], [360, 740], [1024, 768], [1180, 820], [768, 1024],
+    [844, 390, { top: 0, right: 47, bottom: 21, left: 47 }], [390, 844, { top: 47, right: 0, bottom: 34, left: 0 }],
+    [667, 375], [896, 414, { top: 0, right: 44, bottom: 21, left: 44 }], [1366, 1024], [320, 568],
+  ];
+  for (const [vw, vh, ins0] of VIEWS) {
+    for (const fs of [true, false]) {
+      const ins = ins0 || { top: 0, right: 0, bottom: 0, left: 0 };
+      const L = layout(vw, vh, ins, fs), c = L.canvas, tag = vw + 'x' + vh + (ins0 ? ' (insets)' : '') + (fs ? ' +fs' : '') + ' ' + L.mode;
+      const iw = c.w - 2 * B, ih = c.h - 2 * B;
+      check(Math.abs(iw * 3 / 5 - ih) <= 1, tag + ': canvas inside the frame is 5:3 (' + iw + 'x' + ih + ')');
+      check(c.x >= ins.left - 0.5 && c.y >= ins.top - 0.5 && c.x + c.w <= vw - ins.right + 0.5 && c.y + c.h <= vh - ins.bottom + 0.5,
+        tag + ': canvas inside the safe area ' + JSON.stringify(c));
+      const fullW = Math.min(vw - ins.left - ins.right, (vh - ins.top - ins.bottom - 2 * B) * 5 / 3 + 2 * B);
+      // 85% of the largest canvas (KEEP_AREA), with 1% slack for whole-pixel rounding
+      check(c.w * c.h >= 0.85 * 0.99 * fullW * fullW * 0.6, tag + ': canvas keeps >= 85% of the largest possible area');
+      check(L.s >= 56 && L.j >= 76, tag + ': buttons >= 56px, Jump >= 76px (' + L.s + '/' + L.j + ')');
+      // boxes of both clusters, in viewport coordinates
+      const mv = { x: L.move.x, y: vh - L.move.bottom - L.move.h, w: L.move.w, h: L.move.h };
+      const ac = { x: vw - L.action.right - L.action.w, y: vh - L.action.bottom - L.action.h, w: L.action.w, h: L.action.h };
+      for (const [name, b] of [['arrows', mv], ['jump/M', ac]]) {
+        check(b.x >= 0 && b.y >= 0 && b.x + b.w <= vw && b.y + b.h <= vh - ins.bottom, tag + ': ' + name + ' on screen, above the home bar');
+        const hit = b.x < c.x + c.w && b.x + b.w > c.x && b.y < c.y + c.h && b.y + b.h > c.y;
+        // the HUD and Skip live in the top 64/480 of the canvas: never covered
+        check(!hit || b.y >= c.y + c.h * 64 / 480, tag + ': ' + name + ' clear of the HUD/Skip strip');
+        const flag = name === 'arrows' ? L.move.overlap : L.action.overlap;
+        check(hit === !!flag, tag + ': ' + name + ' overlap flag matches (' + hit + ')');
+      }
+      check(mv.x + mv.w <= ac.x, tag + ': arrows and Jump do not collide');
+      if (vh > vw) {
+        check(L.mode === 'below' && c.w >= vw - ins.left - ins.right - 1 && c.y === ins.top, tag + ': portrait canvas full width at the top');
+      }
+    }
+  }
+  // the reported phone: full height, no overlay
+  const P = layout(1000, 460, null, true);
+  check(P.mode === 'side' && P.canvas.h === 460 && !P.move.overlap && !P.action.overlap, '1000x460: full-height canvas, controls in the gutters');
+  check(P.canvas.w * P.canvas.h / (1000 * 460) > 0.7, '1000x460: canvas covers > 70% of the screen (was ~40%)');
+  const Q = layout(740, 360, null, true);
+  check(Q.mode === 'overlay' && Q.canvas.h === 360 && Q.move.overlap, '740x360: full height, arrows overlaid (gutters too narrow)');
+}
+
+section('fullscreen button + rotate hint');
+{
+  const mkStyle = () => ({ setProperty(k, v) { this[k] = v; } });
+  const mkEl = () => { const cls = new Set(); return Object.assign(makeTarget(), { style: mkStyle(), removeAttribute(a) { if (a === 'style') this.style = mkStyle(); }, classList: { toggle(c, on) { if (on) cls.add(c); else cls.delete(c); }, add(c) { cls.add(c); }, remove(c) { cls.delete(c); }, contains: (c) => cls.has(c) }, cls }); };
+  const run = ({ api, vw = 1000, vh = 460, coarse = true, stored = null, throws = false, displayFs = false }) => {
+    const root = mkEl(), els = { wrap: mkEl(), moveCluster: mkEl(), actionCluster: mkEl(), fsBtn: mkEl(), rotateHint: mkEl() };
+    const media = { coarse, displayFs }, mqListeners = [];
+    let fsActive = false;
+    if (api) root.requestFullscreen = () => { fsActive = true; return Promise.resolve(); };
+    const store = { getItem: (k) => { if (throws) throw new Error('blocked'); return k === 'marmar.rotateHintDismissed' ? stored : null; }, setItem: (k, v) => { if (throws) throw new Error('blocked'); stored = v; } };
+    const t = boot({
+      doc: (d) => { const orig = d.getElementById; return { documentElement: root, fullscreenEnabled: api ? true : undefined, get fullscreenElement() { return fsActive ? root : null; }, getElementById: (id) => els[id] || orig(id) }; },
+      winExtra: { innerWidth: vw, innerHeight: vh,
+        matchMedia: (q) => ({ matches: /display-mode/.test(q) ? media.displayFs : media.coarse && /coarse|max-width/.test(q),
+          addListener: (fn) => mqListeners.push(fn) }),   // old-Safari API only: exercises the fallback
+        get localStorage() { if (throws) throw new Error('no storage'); return store; } },
+    });
+    return { t, root, els, media, mqListeners, stored: () => stored, setFs: (v) => { fsActive = v; } };
+  };
+  const a = run({ api: false });
+  check(a.t.game.fullscreenApi() === null, 'no Fullscreen API (iPhone Safari): fullscreenApi() is null');
+  check(!a.root.cls.has('fs-ok'), 'no Fullscreen API: the button stays hidden (no fs-ok class)');
+  check(a.root.cls.has('mlayout'), 'touch device gets the touch layout');
+  const b = run({ api: true });
+  check(!!b.t.game.fullscreenApi(), 'Fullscreen API present: fullscreenApi() works');
+  check(b.root.cls.has('fs-ok'), 'Fullscreen API present: button shown (fs-ok)');
+  const d = run({ api: true, coarse: false });
+  check(!d.root.cls.has('mlayout'), 'desktop (fine pointer, wide): keeps the stylesheet layout');
+  // rotate hint: portrait touch only, remembers dismissal, survives blocked storage
+  const p = run({ api: false, vw: 390, vh: 844 });
+  check(p.root.cls.has('show-rotate'), 'portrait phone shows the turn-sideways hint');
+  p.els.rotateHint.dispatch('click', { preventDefault() {} });
+  check(!p.root.cls.has('show-rotate') && p.stored() === '1', 'tapping the hint hides it and remembers that');
+  check(!run({ api: false, vw: 390, vh: 844, stored: '1' }).root.cls.has('show-rotate'), 'a dismissed hint stays hidden');
+  check(!run({ api: false }).root.cls.has('show-rotate'), 'no hint in landscape');
+  const q = run({ api: false, vw: 390, vh: 844, throws: true });
+  check(q.root.cls.has('show-rotate'), 'blocked localStorage: hint still works');
+  q.els.rotateHint.dispatch('click', { preventDefault() {} });
+  check(!q.root.cls.has('show-rotate'), 'blocked localStorage: dismissing does not throw');
+  // launched full screen from the home screen: no button; but in API full screen
+  // (display-mode can match then too) the button stays as the way out
+  const e = run({ api: true, displayFs: true });
+  check(!e.root.cls.has('fs-ok'), 'home-screen full screen (display-mode): no full-screen button');
+  e.setFs(true); e.t.game.layoutScreen();
+  check(e.root.cls.has('fs-ok'), 'API full screen active: the button stays visible to exit');
+  check(!run({ api: false, vw: 768, vh: 1024 }).root.cls.has('show-rotate'), 'no turn-sideways hint on a tablet in portrait');
+  const lay = b.t.game.lastLayout;
+  check(!!lay && b.els.wrap.style.height === '460px' && b.t.canvas.style.width === lay.canvas.w + 'px', 'layoutScreen sizes the wrap and canvas');
+}
+
+section('relayout: resize, rotation, pointer change, touch to desktop');
+{
+  const mkStyle = () => ({ setProperty(k, v) { this[k] = v; } });
+  const mkEl = () => { const cls = new Set(); return Object.assign(makeTarget(), { style: mkStyle(), removeAttribute(a) { if (a === 'style') this.style = mkStyle(); }, classList: { toggle(c, on) { if (on) cls.add(c); else cls.delete(c); }, add(c) { cls.add(c); }, remove(c) { cls.delete(c); }, contains: (c) => cls.has(c) }, cls }); };
+  const root = mkEl(), els = { wrap: mkEl(), moveCluster: mkEl(), actionCluster: mkEl(), fsBtn: mkEl(), rotateHint: mkEl() };
+  const media = { coarse: true }, mq = [];
+  const winExtra = { innerWidth: 1000, innerHeight: 460,
+    matchMedia: (q) => ({ matches: !/display-mode/.test(q) && media.coarse && /coarse|max-width/.test(q), addEventListener: (type, fn) => mq.push(fn) }) };
+  const t = boot({ doc: (d) => { const orig = d.getElementById; return { documentElement: root, getElementById: (id) => els[id] || orig(id) }; }, winExtra });
+  const w0 = t.canvas.style.width;
+  check(root.cls.has('mlayout') && w0 === '762px', 'first layout at 1000x460 (canvas ' + w0 + ')');
+  t.win.innerWidth = 460; t.win.innerHeight = 1000; t.win.dispatch('resize', {}); t.frame();
+  check(t.canvas.style.width === '460px' && t.game.lastLayout.mode === 'below', 'resize to portrait re-lays out (canvas ' + t.canvas.style.width + ')');
+  t.win.innerWidth = 844; t.win.innerHeight = 390; t.win.dispatch('orientationchange', {}); t.frame();
+  check(t.game.lastLayout.vw === 844 && t.game.lastLayout.mode === 'side', 'orientationchange re-lays out');
+  check(els.actionCluster.style['--play-b'] !== undefined && els.actionCluster.style['--story-b'] !== undefined, 'action cluster gets play + story positions');
+  check(mq.length === 1, 'listens for (pointer: coarse) changes');
+  media.coarse = false; mq.forEach(fn => fn({})); t.frame();
+  check(!root.cls.has('mlayout') && t.game.lastLayout === null, 'pointer turns fine: back to the desktop layout');
+  check(!t.canvas.style.width && !t.canvas.style.left && !els.wrap.style.height && els.actionCluster.style['--play-b'] === undefined,
+    'desktop layout: inline sizes/positions cleared');
+  t.frame();
+  // game state drives html.ui-story (scenes/results hide the overlaid arrows)
+  check(root.cls.has('ui-story'), 'start screen: ui-story on');
+  t.key('Enter'); t.key('Escape'); t.frame();
+  check(t.game.state === 'playing' && !root.cls.has('ui-story'), 'playing: ui-story off');
+  t.teleportToGoal(); t.frame();
+  check(t.game.state === 'scene' && root.cls.has('ui-story'), 'end scene: ui-story on again');
+}
+
+section('scenes: overlaid controls never cover the text boxes');
+{
+  const t = boot();
+  const layout = t.game.computeLayout, B = t.game.FRAME_B, SL = t.game.SCENE_LAYOUT;
+  const boxes = ['talk', 'note', 'book'].map(k => SL[k].box);
+  check(boxes.every(b => b.y >= 296), 'scene text boxes are in the bottom band (y >= 296)');
+  const VIEWS = [[667, 375], [640, 360], [568, 320], [740, 360], [812, 330], [844, 340], [568, 270], [736, 414], [844, 390, { top: 0, right: 47, bottom: 21, left: 47 }]];
+  let overlays = 0;
+  for (const [vw, vh, ins] of VIEWS) {
+    for (const fs of [true, false]) {
+      const L = layout(vw, vh, ins, fs), c = L.canvas, sc = (c.h - 2 * B) / 480;
+      const tag = vw + 'x' + vh + (fs ? ' +fs' : '') + ' ' + L.mode;
+      if (L.mode === 'overlay') overlays++;
+      const toCanvas = (x, y, w, h) => ({ x: (x - c.x - B) / sc, y: (y - c.y - B) / sc, w: w / sc, h: h / sc });
+      const rects = [];
+      if (!L.story.hideMove) rects.push(['arrows', toCanvas(L.move.x, vh - L.move.bottom - L.move.h, L.move.w, L.move.h)]);
+      const showFs = fs && !L.story.hideFs;
+      const f = showFs ? L.f + L.gap : 0;
+      const aw = L.story.row ? f + L.s + L.gap + L.j : (L.action.stack ? Math.max(L.j, L.s, showFs ? L.f : 0) : f + L.s + L.gap + L.j);
+      const ah = L.story.row || !L.action.stack ? L.j : f + L.s + L.gap + L.j;
+      if (!L.story.faint) rects.push(['jump/M', toCanvas(vw - L.action.right - aw, vh - L.story.bottom - ah, aw, ah)]);
+      check(!L.story.faint, tag + ': Jump column fits above the text band (not left faint)');
+      for (const [name, r] of rects) {
+        for (const b of boxes) {
+          const hit = r.x < b.x + b.w && r.x + r.w > b.x && r.y < b.y + b.h && r.y + r.h > b.y;
+          if (hit) { check(false, tag + ': ' + name + ' covers a scene text box ' + JSON.stringify(r)); break; }
+        }
+        check(r.y >= 64 || r.x + r.w <= 0 || r.x >= 800, tag + ': ' + name + ' clear of HUD/Skip in scenes');
+      }
+    }
+  }
+  check(overlays >= 6, 'these viewports really exercise the overlay layout (' + overlays + ')');
+}
+
+section('tap mapping with the thin touch-layout frame');
+{
+  for (const [cssW, border] of [[614, 3], [762, 3], [360, 3], [400, 4], [880, 8]]) {
+    const t = boot({ cssW, border });
+    t.frame(); t.key('Enter'); t.key('Escape'); t.frame();
+    t.teleportToGoal(); t.frame();
+    const sb = t.game.SKIP_BOX;
+    t.tapCanvas(sb.x - 8 - 2.5, sb.y + sb.h / 2); t.frame();   // Skip has an 8px forgiving pad
+    check(t.label() === 'scene:w1_end', `${cssW}px/${border}px border: a tap just outside Skip (and its pad) does not skip (got ${t.label()})`);
+    t.tapCanvas(sb.x - 8 + 2.5, sb.y + sb.h + 8 - 2.5); t.frame();
+    check(t.label() === 'levelcomplete:0', `${cssW}px/${border}px border: a tap just inside the pad's corner skips (got ${t.label()})`);
   }
 }
 

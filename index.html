@@ -3,6 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#331a3e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Marmar">
+<link rel="manifest" href="manifest.webmanifest">
+<script id="early-layout">
+  /* touch devices: switch to the touch layout before the first paint (no jump) */
+  try { if (window.matchMedia && matchMedia('(pointer: coarse), (max-width: 760px)').matches) document.documentElement.className += ' mlayout'; } catch (e) { /* old browser */ }
+</script>
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
 <title>Super Marmar: Rainbow Rescue</title>
 <style>
   :root {
@@ -33,7 +45,11 @@
   #wrap {
     position: relative;
     display: flex; align-items: center; justify-content: center;
-    min-height: 100dvh; flex-direction: column; gap: clamp(8px, 1.6dvh, 14px);
+    min-height: 100vh; /* fallback first: iOS < 15.4 has no dvh */
+    min-height: 100dvh;
+    flex-direction: column;
+    gap: clamp(8px, 1.6vh, 14px);
+    gap: clamp(8px, 1.6dvh, 14px);
     padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
     background:
       radial-gradient(circle at 16% 14%, rgba(255, 105, 184, 0.32), transparent 28%),
@@ -143,6 +159,7 @@
   @media (pointer: coarse), (max-width: 760px) {
     #wrap {
       justify-content: flex-start;
+      gap: clamp(8px, 1.5vh, 12px);
       gap: clamp(8px, 1.5dvh, 12px);
       padding-bottom: max(10px, env(safe-area-inset-bottom));
     }
@@ -155,6 +172,7 @@
   }
   @media (orientation: portrait) and (max-width: 760px) {
     #game {
+      width: min(100%, calc((100vh - 144px) * 1.6667));
       width: min(100%, calc((100dvh - 144px) * 1.6667));
     }
   }
@@ -163,6 +181,7 @@
       justify-content: center;
     }
     #game {
+      width: min(96vw, 920px, calc((100vh - 126px) * 1.6667));
       width: min(96vw, 920px, calc((100dvh - 126px) * 1.6667));
     }
     #touchControls {
@@ -181,21 +200,130 @@
       height: clamp(70px, 10vw, 92px);
     }
   }
+  /* ---- touch-device layout (html.mlayout, set by layoutScreen() in the script) ----
+     The script measures the screen and the safe-area insets, sizes the canvas as
+     large as fits and puts the controls beside it (landscape gutters), below it
+     (portrait / tablets) or, when the gutters are too narrow, over its bottom
+     corners, semi-transparent. Positions and sizes come in as inline styles. */
+  #safeProbe {
+    position: fixed; left: 0; top: 0; width: 0; height: 0;
+    visibility: hidden; pointer-events: none;
+    padding: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #fsBtn, #rotateHint { display: none; }
+  html.mlayout #wrap {
+    position: fixed; left: 0; top: 0;
+    display: block;
+    width: 100%;
+    height: 100vh; /* fallback first */
+    height: 100dvh; /* the script then sets the exact px height */
+    min-height: 0;
+    padding: 0;
+  }
+  html.mlayout #game {
+    position: absolute;
+    border: 3px solid var(--pink);
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.4), 0 3px 10px rgba(36,22,42,0.28);
+    max-width: none;
+    aspect-ratio: auto;
+  }
+  html.mlayout #touchControls {
+    display: block;
+    position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+    width: auto; max-width: none;
+    padding: 0;
+    pointer-events: none;
+  }
+  html.mlayout .touch-cluster {
+    position: absolute;
+    display: flex;
+    align-items: flex-end;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: none;
+  }
+  html.mlayout .touch-cluster.stack {
+    flex-direction: column;
+    align-items: center;
+  }
+  html.mlayout .touch-btn {
+    pointer-events: auto;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0;
+  }
+  html.mlayout .touch-btn.mute { border-radius: 18px; }
+  html.mlayout #actionCluster { bottom: var(--play-b, 8px); }
+  html.mlayout.ui-story #actionCluster { bottom: var(--story-b, 8px); }
+  html.mlayout.ui-story #moveCluster.overlap { visibility: hidden; }
+  html.mlayout.ui-story #actionCluster.story-nofs #fsBtn { display: none; }
+  html.mlayout.ui-story #actionCluster.story-row { flex-direction: row; align-items: flex-end; }
+  html.mlayout.ui-story #actionCluster.story-faint .touch-btn { opacity: 0.25; }
+  html.mlayout.ui-story #actionCluster.story-faint .touch-btn.is-down { opacity: 1; }
+  html.mlayout:not(.laid) #wrap { visibility: hidden; }   /* until the first layout */
+  html.mlayout .touch-cluster.overlap .touch-btn { opacity: 0.55; }
+  html.mlayout .touch-cluster.overlap .touch-btn.is-down,
+  html.mlayout .touch-cluster.overlap .touch-btn:active { opacity: 1; }
+  html.mlayout.fs-ok #fsBtn {
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 14px;
+  }
+  #fsBtn svg { width: 56%; height: 56%; display: block; }
+  html.mlayout #hint { display: none; }
+  html.mlayout.show-rotate #rotateHint {
+    display: flex;
+    position: absolute;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    align-items: center;
+    gap: 10px;
+    max-width: calc(100% - 32px);
+    padding: 8px 8px 8px 16px;
+    border: 2px solid rgba(255,255,255,0.75);
+    border-radius: 999px;
+    background: rgba(36, 22, 42, 0.55);
+    color: var(--cream);
+    font-size: 15px;
+    line-height: 1.25;
+    width: max-content;
+    pointer-events: auto;
+  }
+  #rotateHint .spin { display: inline-block; font-size: 20px; color: #ffd3ee; }
+  #rotateHint button {
+    flex: 0 0 auto;
+    width: 36px; height: 36px;
+    border: 0; border-radius: 999px;
+    background: rgba(255,255,255,0.85);
+    color: var(--purple);
+    font: 900 18px 'Comic Sans MS', system-ui, sans-serif;
+    line-height: 1;
+    padding: 0;
+  }
 </style>
 </head>
 <body>
 <div id="wrap">
   <canvas id="game" width="800" height="480"></canvas>
   <div id="touchControls" aria-label="Mobile controls">
-    <div class="touch-cluster" aria-label="Move">
+    <div class="touch-cluster" id="moveCluster" aria-label="Move">
       <button class="touch-btn" type="button" data-control="left" aria-label="Move left">&larr;</button>
       <button class="touch-btn" type="button" data-control="right" aria-label="Move right">&rarr;</button>
     </div>
-    <div class="touch-cluster" aria-label="Actions">
+    <div class="touch-cluster" id="actionCluster" aria-label="Actions">
+      <button class="touch-btn fs" id="fsBtn" type="button" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button class="touch-btn mute" type="button" data-control="mute" aria-label="Music on or off">M</button>
       <button class="touch-btn jump" type="button" data-control="jump" aria-label="Jump">&uarr;</button>
     </div>
   </div>
+  <div id="rotateHint" role="note"><span>Turn your phone sideways for a bigger game <span class="spin">&#8635;</span></span><button type="button" id="rotateHintClose" aria-label="Hide this tip">&times;</button></div>
+  <div id="safeProbe"></div>
   <div id="hint">Move: <b>&larr; &rarr;</b> &nbsp;•&nbsp; Jump: <b>Space</b> or <b>&uarr;</b> &nbsp;•&nbsp; Music on/off: <b>M</b></div>
 </div>
 <script>
@@ -2933,9 +3061,11 @@ function step() {
 function frame(now) {
   if (typeof now !== 'number') now = performance.now();
   const resized = fitBackingStore();
+  syncUiState();
   const n = stepsDue(now);
   if (n === 0 && !resized) { requestAnimationFrame(frame); return; }   // nothing changed: keep the last picture
   for (let i = 0; i < n; i++) step();
+  syncUiState();
   ctx.clearRect(0,0,VIEW_W,VIEW_H);
   if (state === 'start' && artReady()) { publishArt(); if (pendingStart) beginGame(); }
   if (state === 'start') drawStartScreen();
@@ -2945,6 +3075,263 @@ function frame(now) {
   else if (state === 'levelcomplete') drawLevelComplete();
   else if (state === 'win') drawWin();
   requestAnimationFrame(frame);
+}
+
+// ============================================================
+//  SCREEN LAYOUT (touch devices / narrow windows)
+// ============================================================
+// On a phone or tablet the canvas is sized from the real screen (minus the
+// safe-area insets) and the touch controls go where they cover the least:
+//   'side'    — landscape: arrows in the left gutter, Jump (+ M, full screen) in
+//               the right one; the canvas keeps (almost) the full height
+//   'below'   — portrait and 4:3 tablets: canvas at the top, controls under it
+//   'overlay' — the gutters are too narrow: full-size canvas, the controls sit
+//               over its bottom corners, semi-transparent (never over the HUD or
+//               Skip, which are at the top)
+// Desktop (fine pointer, wide window) keeps the stylesheet layout.
+const FRAME_B = 3;                       // canvas border on touch layouts (CSS px)
+const BTN_MIN = 56, BTN_MAX = 76, JUMP_MIN = 76, JUMP_MAX = 104, FS_BTN = 48;
+const BTN_GAP = 10, EDGE = 8, KEEP_AREA = 0.85;
+const STORY_BAND = 292;                  // scene text boxes start at y=300 (SCENE_LAYOUT)
+
+// pure: viewport size + insets → where everything goes (all CSS px, outer boxes)
+function computeLayout(vw, vh, ins, hasFs) {
+  ins = ins || { top: 0, right: 0, bottom: 0, left: 0 };
+  const B = FRAME_B, f = hasFs ? FS_BTN : 0;
+  const ax = ins.left, ay = ins.top;
+  const aw = Math.max(0, vw - ins.left - ins.right), ah = Math.max(0, vh - ins.top - ins.bottom);
+  // controls may reach into the side insets a little (notch/rounded corners are
+  // at the middle/very corner), but stay above the home indicator
+  const ce = vh > vw ? 16 : EDGE;      // portrait: a little further in from the edges for thumbs
+  const cl = Math.max(ce, Math.round(ins.left * 0.5)), cr = Math.max(ce, Math.round(ins.right * 0.5));
+  const cb = Math.max(EDGE, ins.bottom + 2);
+  const fit = (maxW, maxH) => {
+    const iw = Math.floor(Math.max(0, Math.min(maxW - 2 * B, (maxH - 2 * B) * 5 / 3)));
+    return { w: iw + 2 * B, h: Math.round(iw * 0.6) + 2 * B };
+  };
+  const full = fit(aw, ah);
+  const portrait = vh > vw;
+  const sizes = (k) => ({ s: Math.round(BTN_MIN + (BTN_MAX - BTN_MIN) * k), j: Math.round(JUMP_MIN + (JUMP_MAX - JUMP_MIN) * k) });
+  const KS = [1, 0.75, 0.5, 0.25, 0];
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const stackH = (z) => (f ? f + BTN_GAP : 0) + z.s + BTN_GAP + z.j;
+  const rowW = (z) => (f ? f + BTN_GAP : 0) + z.s + BTN_GAP + z.j;
+  const moveW = (z) => 2 * z.s + BTN_GAP;
+
+  // side: arrows left of the canvas, a column (full screen, M, Jump) right of it
+  let side = null;
+  for (let i = 0; i < KS.length; i++) {
+    const z = sizes(KS[i]);
+    const x0 = Math.max(ax, cl + moveW(z) + EDGE), x1 = Math.min(ax + aw, vw - cr - Math.max(z.j, z.s, f) - EDGE);
+    if (stackH(z) > vh - cb - ay - EDGE) continue;
+    const c = fit(x1 - x0, ah);
+    if (c.w <= 2 * B) continue;
+    side = { z, c, x0, x1 };
+    if (c.h >= full.h - 1) break;          // biggest buttons that still keep the canvas full size
+  }
+  // below: canvas on top, both clusters in a row underneath
+  let below = null;
+  for (let i = 0; i < KS.length; i++) {
+    const z = sizes(KS[i]);
+    // portrait: full screen + M stacked above Jump, so the buttons can be bigger
+    const colW = portrait ? Math.max(z.j, z.s, f) : rowW(z), colH = portrait ? stackH(z) : z.j;
+    if (cl + moveW(z) + 12 + colW + cr > vw) continue;
+    const c = fit(aw, vh - cb - colH - EDGE - ay);
+    if (c.w <= 2 * B) continue;
+    below = { z, c };
+    if (c.h >= full.h - 1) break;
+  }
+  const area = (c) => c.w * c.h;
+  const L = { mode: 'overlay', vw, vh, canvas: null, s: 0, j: 0, f, gap: BTN_GAP, move: {}, action: {}, hintY: null };
+  let pick = 'overlay';
+  const best = Math.max(side ? area(side.c) : 0, below ? area(below.c) : 0);
+  if (best >= KEEP_AREA * area(full)) pick = side && area(side.c) >= best ? 'side' : 'below';
+  L.mode = pick;
+  let z, c;
+  if (pick === 'side') {
+    z = side.z; c = side.c;
+    const x = clamp(Math.round((vw - c.w) / 2), side.x0, side.x1 - c.w);
+    L.canvas = { x, y: Math.round(ay + (ah - c.h) / 2), w: c.w, h: c.h };
+  } else if (pick === 'below') {
+    z = below.z; c = below.c;
+    L.canvas = { x: Math.round(ax + (aw - c.w) / 2), y: ay, w: c.w, h: c.h };
+  } else {
+    z = sizes(0); c = full;
+    L.canvas = { x: Math.round(ax + (aw - c.w) / 2), y: Math.round(ay + (ah - c.h) / 2), w: c.w, h: c.h };
+  }
+  L.s = z.s; L.j = z.j;
+  const cv = L.canvas;
+  // a column beside/over the canvas, unless (overlaid) it would reach up to the Skip box
+  let stack = pick !== 'below' || portrait;
+  if (pick === 'overlay' && vh - cb - stackH(z) < cv.y + cv.h * 64 / 480 && cv.x + cv.w > vw - cr - z.j) stack = false;
+  const mw = moveW(z), aW = stack ? Math.max(z.j, z.s, f) : rowW(z);
+  // bottom: a little lift in portrait so thumbs don't sit on the very edge
+  const aH = stack ? stackH(z) : z.j;
+  const bottom = pick === 'below' ? cb + Math.round(clamp(vh - cv.y - cv.h - aH - cb - EDGE, 0, vh * 0.06)) : cb;
+  let mx = cl, rx = cr;
+  if (pick === 'side') {                   // centre each cluster in its gutter
+    mx = Math.max(cl, Math.round((cv.x - mw) / 2));
+    rx = Math.max(cr, Math.round((vw - cv.x - cv.w - aW) / 2));
+  }
+  L.move = { x: mx, bottom, w: mw, h: z.s, overlap: mx + mw > cv.x + 1 && vh - bottom - z.s < cv.y + cv.h };
+  L.action = { right: rx, bottom, w: aW, h: aH, stack, overlap: vw - rx - aW < cv.x + cv.w - 1 && vh - bottom - aH < cv.y + cv.h };
+  // Stories, results and the start screen: the arrows aren't used there (hidden
+  // when they'd overlap), and an overlaid Jump column must not sit on the text
+  // box at the bottom of the canvas (y >= STORY_BAND of 480): lift it between
+  // the HUD/Skip strip and that band — without the full-screen button, or as a
+  // row, if it doesn't fit; only as a last resort leave it in place, very faint.
+  L.story = { bottom: L.action.bottom, hideMove: L.move.overlap, hideFs: false, row: false, faint: false };
+  if (L.action.overlap) {
+    const sc = (cv.h - 2 * B) / 480, bandTop = cv.y + B + STORY_BAND * sc, hudBot = cv.y + B + 64 * sc;
+    const room = bandTop - EDGE - hudBot, lifted = Math.round(vh - (bandTop - EDGE));
+    const tries = stack ? [[stackH(z), false, false], [stackH(z) - (f ? f + BTN_GAP : 0), !!f, false], [z.j, false, true]] : [[z.j, false, false]];
+    const ok = tries.find(t => t[0] <= room);
+    if (ok) {
+      L.story.bottom = lifted; L.story.hideFs = ok[1]; L.story.row = ok[2];
+      const w = ok[2] ? rowW(z) : L.action.w;
+      L.story.overlap = vw - rx - w < cv.x + cv.w - 1;
+    } else L.story.faint = true;
+  }
+  if (pick === 'below') {
+    const top = cv.y + cv.h, ctl = vh - bottom - Math.max(aH, z.s);
+    if (ctl - top >= 56) L.hintY = Math.round(top + (ctl - top) / 2);
+  }
+  return L;
+}
+
+function fullscreenApi() {
+  const d = document, el = d.documentElement;
+  if (!el) return null;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (typeof req !== 'function') return null;
+  let enabled = d.fullscreenEnabled;
+  if (enabled === undefined) enabled = d.webkitFullscreenEnabled;
+  if (enabled === false) return null;
+  return {
+    active: () => !!(d.fullscreenElement || d.webkitFullscreenElement),
+    enter: () => req.call(el),
+    exit: () => (d.exitFullscreen || d.webkitExitFullscreen || function () {}).call(d),
+  };
+}
+
+const ROTATE_KEY = 'marmar.rotateHintDismissed';
+function storageGet(k) { try { return window.localStorage ? window.localStorage.getItem(k) : null; } catch (e) { return null; } }
+function storageSet(k, v) { try { if (window.localStorage) window.localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+
+let lastLayout = null;
+function mediaMatches(q) { return !!(window.matchMedia && window.matchMedia(q).matches); }
+function readInsets() {
+  const probe = document.getElementById('safeProbe');
+  const out = { top: 0, right: 0, bottom: 0, left: 0 };
+  if (!probe || !window.getComputedStyle) return out;
+  const cs = window.getComputedStyle(probe);
+  out.top = parseFloat(cs.paddingTop) || 0; out.right = parseFloat(cs.paddingRight) || 0;
+  out.bottom = parseFloat(cs.paddingBottom) || 0; out.left = parseFloat(cs.paddingLeft) || 0;
+  return out;
+}
+function px(n) { return n + 'px'; }
+// html.ui-story while no level is being played (scenes, results, start, win)
+let uiStory = null;
+function syncUiState() {
+  const story = state !== 'playing' && state !== 'nap';
+  if (story === uiStory) return;
+  uiStory = story;
+  const root = document.documentElement;
+  if (root && root.classList) root.classList.toggle('ui-story', story);
+}
+function layoutScreen() {
+  const root = document.documentElement;
+  if (!root || !root.classList) return null;
+  // launched full screen from the home screen: no button; but while the API's own
+  // full screen is on (display-mode may match then too) keep it as the way out
+  const api = fullscreenApi();
+  const fsOk = !!api && (api.active() || !mediaMatches('(display-mode: fullscreen)'));
+  root.classList.toggle('fs-ok', fsOk);
+  const touch = mediaMatches('(pointer: coarse), (max-width: 760px)');
+  root.classList.toggle('mlayout', touch);
+  root.classList.add('laid');
+  const wrap = document.getElementById('wrap');
+  const parts = [wrap, canvas, document.getElementById('moveCluster'), document.getElementById('actionCluster')];
+  if (!touch) {
+    [parts[0], parts[2], parts[3]].forEach(el => { if (el && el.removeAttribute) el.removeAttribute('style'); });
+    if (canvas.style) { canvas.style.left = canvas.style.top = canvas.style.width = canvas.style.height = ''; }
+    document.querySelectorAll('.touch-btn').forEach((b) => { b.style.width = b.style.height = b.style.fontSize = ''; });
+    root.classList.remove('show-rotate');
+    lastLayout = null;
+    return null;
+  }
+  const vw = window.innerWidth || root.clientWidth, vh = window.innerHeight || root.clientHeight;
+  const L = computeLayout(vw, vh, readInsets(), fsOk);
+  lastLayout = L;
+  if (wrap) wrap.style.height = px(vh);
+  const cs = canvas.style;
+  cs.left = px(L.canvas.x); cs.top = px(L.canvas.y); cs.width = px(L.canvas.w); cs.height = px(L.canvas.h);
+  const move = parts[2], act = parts[3];
+  if (move) {
+    move.style.cssText = 'left:' + px(L.move.x) + ';bottom:' + px(L.move.bottom) + ';gap:' + px(L.gap);
+    move.classList.toggle('overlap', L.move.overlap);
+  }
+  if (act) {
+    act.style.cssText = 'right:' + px(L.action.right) + ';gap:' + px(L.gap);
+    if (act.style.setProperty) {
+      act.style.setProperty('--play-b', px(L.action.bottom));
+      act.style.setProperty('--story-b', px(L.story.bottom));
+    }
+    act.classList.toggle('story-nofs', L.story.hideFs);
+    act.classList.toggle('story-row', L.story.row);
+    act.classList.toggle('story-faint', L.story.faint);
+    act.classList.toggle('overlap', L.action.overlap);
+    act.classList.toggle('stack', L.action.stack);
+  }
+  document.querySelectorAll('.touch-btn').forEach((b) => {
+    const cl = b.classList, n = cl.contains('jump') ? L.j : cl.contains('fs') ? L.f : L.s;
+    b.style.width = px(n); b.style.height = px(n);
+    b.style.fontSize = px(Math.round(n * (cl.contains('mute') ? 0.4 : 0.46)));
+  });
+  const hint = document.getElementById('rotateHint');
+  const showHint = L.hintY !== null && vh > vw && Math.min(vw, vh) < 600 && mediaMatches('(pointer: coarse)') && storageGet(ROTATE_KEY) !== '1';
+  root.classList.toggle('show-rotate', showHint);
+  if (hint && showHint) hint.style.top = px(L.hintY);
+  return L;
+}
+
+function bindScreenLayout() {
+  const fsBtn = document.getElementById('fsBtn');
+  if (fsBtn) fsBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    const api = fullscreenApi();
+    if (!api) return;
+    try {
+      const p = api.active() ? api.exit() : api.enter();
+      const lock = () => { const o = window.screen && window.screen.orientation; if (o && o.lock && api.active()) o.lock('landscape').catch(() => {}); };
+      if (p && p.then) p.then(lock, () => {}); else lock();
+    } catch (err) { /* refused: nothing to do */ }
+  });
+  const hint = document.getElementById('rotateHint');
+  if (hint) hint.addEventListener('click', (e) => {
+    e.preventDefault();
+    storageSet(ROTATE_KEY, '1');
+    if (document.documentElement) document.documentElement.classList.remove('show-rotate');
+  });
+  let queued = false;
+  const relayout = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; layoutScreen(); });
+  };
+  window.addEventListener('resize', relayout);
+  if (window.matchMedia) {             // e.g. a keyboard/mouse attached to a tablet
+    const mq = window.matchMedia('(pointer: coarse)');
+    if (mq && mq.addEventListener) mq.addEventListener('change', relayout);
+    else if (mq && mq.addListener) mq.addListener(relayout);
+  }
+  window.addEventListener('orientationchange', () => { relayout(); setTimeout(layoutScreen, 300); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', relayout);
+  if (document.addEventListener) {
+    document.addEventListener('fullscreenchange', relayout);
+    document.addEventListener('webkitfullscreenchange', relayout);
+  }
+  layoutScreen();
 }
 
 // Small read-only hooks for tests/debugging (tests/smoke.mjs). Harmless in play.
@@ -2967,8 +3354,11 @@ window.__game = {
   STAGE_Y, PLAYER_ART_H, PLAYER_ART_H_DEFAULT, playerPose, charArtFrame, charWidth, charDrawHeight,
   get renderScale() { return renderScale; },
   LOCK_SCENE_MS, LOCK_SCREEN_MS, VIEW_W, wordsPerLineLimit: 12,
+  computeLayout, layoutScreen, fullscreenApi, FRAME_B, BTN_MIN, JUMP_MIN, ROTATE_KEY,
+  get lastLayout() { return lastLayout; },
 };
 
+bindScreenLayout();
 requestAnimationFrame(frame);
 </script>
 </body>
