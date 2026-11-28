@@ -108,7 +108,11 @@ function settleImages(images, mode) {
 
 // canvas shown at `cssW` CSS px wide (default: half size, 400x240) with a 4px
 // border, at page offset (10, 20); dpr = window.devicePixelRatio
-function boot({ art = 'load', cssW = 400, dpr } = {}) {
+// fn: true runs the script inside a function wrapper and returns { step, loadLevel,
+// solidAt, clearInput } as t.fn. Same code, but its top-level names are closure
+// variables (Math too) instead of vm-global lookups, so the game steps ~10x faster (used by
+// the reachability analyzer, which runs millions of real steps).
+function boot({ art = 'load', cssW = 400, dpr, fn = false } = {}) {
   let now = 0;
   const images = [];
   const calls = [];
@@ -143,13 +147,15 @@ function boot({ art = 'load', cssW = 400, dpr } = {}) {
   sandbox.window = win;
   sandbox.addEventListener = win.addEventListener;
   const context = vm.createContext(sandbox);
-  vm.runInContext(SOURCE, context, { filename: 'index.html#script' });
+  const exported = vm.runInContext(fn ? '(function (Math) {' + SOURCE + '\n;return { step, loadLevel, solidAt, clearInput };\n})(Math)' : SOURCE,
+    context, { filename: 'index.html#script' });
   const game = win.__game;
   if (!game) throw new Error('window.__game hook missing');
   settleImages(images, art);
 
   const api = {
     game, canvas, buttons, win, images, calls,
+    fn: fn ? exported : null,
     // n animation frames, dt ms apart (default 60 Hz; e.g. 1000/120 for a 120 Hz screen)
     frame(n = 1, dt = 1000 / 60) {
       for (let i = 0; i < n; i++) {
@@ -373,11 +379,14 @@ section('gloomies, hearts, music');
 }
 
 // ---------- level data & physics untouched ----------
-section('levels + physics identical to main');
+section('levels + physics identical to the original game');
 {
-  const r = spawnSync('git', ['show', 'main:index.html'], { cwd: root, encoding: 'utf8' });
+  // pinned to the original game as it was on main before the story upgrade (not
+  // 'main' itself, which will contain these changes once they merge)
+  const BASELINE = 'f23a68b';
+  const r = spawnSync('git', ['show', BASELINE + ':index.html'], { cwd: root, encoding: 'utf8' });
   if (r.status !== 0) {
-    console.log('  (skipped: git show main:index.html unavailable)');
+    console.log('  (skipped: git show ' + BASELINE + ':index.html unavailable)');
   } else {
     const orig = r.stdout;
     const block = (src, start, end) => {
@@ -386,9 +395,10 @@ section('levels + physics identical to main');
       const j = src.indexOf(end, i);
       return src.slice(i, j + end.length);
     };
-    const same = (label, a, b) => check(a !== null && a === b, label + ' differs from main');
-    // LEVELS: every original field of every level is unchanged; only the new
-    // story fields (ribbon, diary, pans) may be added
+    const same = (label, a, b) => check(a !== null && a === b, label + ' differs from the original (f23a68b)');
+    // LEVELS: every original field of every level is unchanged, except for the
+    // deliberate reachability fixes below; only the new story fields (ribbon,
+    // diary, pans) may be added
     const evalLevels = (src) => {
       const b = block(src, 'const LEVELS = [', '\n];');
       return b && vm.runInNewContext('(' + b.slice('const LEVELS = '.length, -1) + ')');
@@ -396,9 +406,42 @@ section('levels + physics identical to main');
     const mainLv = evalLevels(orig), curLv = evalLevels(html);
     check(!!mainLv && !!curLv && mainLv.length === curLv.length, 'LEVELS: same number of levels as main');
     const NEW_FIELDS = ['ribbon', 'diary', 'pans'];
+    // Reachability fixes (see 'reachability' below; Marmar's jump rises ~123.5px, i.e.
+    // ~3 rows, and carries ~4 tiles). [world index, field, entry in the original (null =
+    // added), entry now, why]. Anything else that differs from the original (f23a68b) still fails.
+    const LEVEL_FIXES = [
+      [0, 'platforms', null, [37,8,2], 'step up to [40,6,3] (heart [41,5], star [42,3]): 4 rows (160px) above the ground, nothing near'],
+      [0, 'platforms', [48,7,4], [48,7,5], '[56,5,3] (heart [57,4]) was 4 tiles away: only reachable with coyote time; now a 3-tile hop'],
+      [2, 'platforms', null, [7,8,2], 'step up to [10,6,3] (heart [11,5]): 4 rows above the ground'],
+      [2, 'platforms', null, [17,7,2], 'step up to [20,5,3] (heart [21,4]): 5 rows above the ground'],
+      [2, 'platforms', null, [46,8,2], 'step up to [50,6,3] (heart [51,5]): 4 rows above the ground'],
+      [2, 'platforms', null, [63,7,2], 'step up to [66,5,3] (heart [67,4], star [67,3]): 5 rows above the ground'],
+      [2, 'hearts', [60,9], [60,6], 'over gap [59,3] at row 9 it could only be caught by falling in; row 6 is on the hop across'],
+      [3, 'platforms', [94,6,3], [94,7,3], '[94,6,3] was 4 rows above the ground and 5 tiles from [86,5,3]; one row lower (pickups too)'],
+      [3, 'hearts', [95,5], [95,6], 'moved down with its platform'],
+      [3, 'stars', [95,4], [95,5], 'moved down with its platform'],
+      [4, 'platforms', [40,6,3], [40,7,3], '4 rows above the ground; a step would sit over a Gloomie or the pan, so one row lower'],
+      [4, 'hearts', [41,5], [41,6], 'moved down with its platform'],
+      [4, 'platforms', [104,6,3], [104,7,3], '4 rows above the ground; one row lower'],
+      [4, 'hearts', [105,5], [105,6], 'moved down with its platform'],
+    ];
+    const withFixes = (i, k, arr) => {
+      const out = arr.map(e => JSON.stringify(e));
+      for (const [w, field, from, to] of LEVEL_FIXES) {
+        if (w !== i || field !== k) continue;
+        if (from === null) { out.push(JSON.stringify(to)); continue; }
+        const at = out.indexOf(JSON.stringify(from));
+        check(at >= 0, `LEVEL_FIXES: LEVELS[${i}].${k} in the original has no ${JSON.stringify(from)}`);
+        if (at >= 0) out[at] = JSON.stringify(to);
+      }
+      return out.sort().join();
+    };
     (mainLv || []).forEach((m, i) => {
       const c = curLv[i] || {};
-      for (const k of Object.keys(m)) check(JSON.stringify(m[k]) === JSON.stringify(c[k]), `LEVELS[${i}].${k} differs from main`);
+      for (const k of Object.keys(m)) {
+        if (!Array.isArray(m[k]) || !Array.isArray(c[k])) { check(JSON.stringify(m[k]) === JSON.stringify(c[k]), `LEVELS[${i}].${k} differs from the original (f23a68b)`); continue; }
+        check(withFixes(i, k, m[k]) === c[k].map(e => JSON.stringify(e)).sort().join(), `LEVELS[${i}].${k} differs from the original (f23a68b) (beyond LEVEL_FIXES)`);
+      }
       for (const k of Object.keys(c)) check(k in m || NEW_FIELDS.includes(k), `LEVELS[${i}].${k}: unexpected new field`);
     });
     same('physics constants', block(orig, 'const GRAVITY', 'const STOMP_BOUNCE = -11;'), block(html, 'const GRAVITY', 'const STOMP_BOUNCE = -11;'));
@@ -409,7 +452,7 @@ section('levels + physics identical to main');
     for (const fn of ['buildLevel', 'solidAt', 'resolveAxis', 'updateMovers', 'collideMovers', 'cameraX']) {
       same('function ' + fn, block(orig, 'function ' + fn + '(', '\n}\n'), block(html, 'function ' + fn + '(', '\n}\n'));
     }
-    console.log('  LEVELS, constants and physics functions match main');
+    console.log('  LEVELS (plus ' + LEVEL_FIXES.length + ' reachability fixes), constants and physics functions match the original game');
   }
 }
 
@@ -821,6 +864,361 @@ section('story pickups: placement + reachability');
     });
   });
   console.log('  ribbons on the ground path, diary pages reachable, pans on safe ground');
+}
+
+// ---------- reachability analyzer (real game physics) ----------
+// Drives the game's own step() (update() then the movers, exactly what one 60 Hz
+// frame runs) from every surface Marmar can stand on, with take-off spots every
+// REACH.STRIDE px and a set of input patterns (run and jump, jump then stop
+// steering, jump straight up then steer, walk off an edge), and records where each
+// jump lands and what it collects on the way. The rules are the fair version:
+//   - no Ear Flutter: Jump is let go right after take-off (the level index also
+//     stays 0, so flutterEnabled() is false even for worlds 4-5)
+//   - running jumps start LEAD frames back from the spot where Jump is pressed, so
+//     a press just after running off an edge gets the game's own coyote time
+//     (GROUND_GRACE) exactly as in play, and no more
+//   - Gloomies are left out (they can always be bopped or waited out)
+//   - a pickup only counts on a jump that lands safely on something (never one that
+//     ends in a gap); the goal counts as soon as it is touched
+//   - comfortable: a link or pickup counts only if one input pattern works from a
+//     run of consecutive take-off spots at least REACH.WINDOW px wide (a whole
+//     tile: ~9 frames of running), so nothing needs pixel-perfect timing
+//   - moving platforms: REACH.PHASES start phases; a run only counts if a
+//     neighbouring phase gives one as wide too; a jump that never comes near a
+//     mover's path is phase-independent and simulated once
+//   - everything is also judged forward-only (moving right or straight up), see
+//     report.fwd, so a step that only works by turning back is caught
+const REACH = { STRIDE: 4, WINDOW: 40, PHASES: 12, MAX_F: 140, EDGE_RUN: 56, LEAD: 4 };
+function reachStrategies() {
+  const s = [{ id: 'run', jump: true, runUp: true, dir: () => 1 }, { id: 'up', jump: true, dir: () => 0, noDir: true }];
+  for (const n of [8, 16, 24]) s.push({ id: 'stop' + n, jump: true, runUp: true, dir: (f) => (f < n ? 1 : 0) });
+  for (const n of [6, 12, 18]) s.push({ id: 'late' + n, jump: true, dir: (f) => (f < n ? 0 : 1) });
+  s.push({ id: 'walk', jump: false, dir: () => 1, edge: true });
+  for (const n of [6, 12]) s.push({ id: 'walk' + n, jump: false, dir: () => 1, stopAfterLeave: n, edge: true });
+  return s;
+}
+function analyzeReach(t, li) {
+  const G = t.fn, g = t.game, p = g.player;
+  const def = g.LEVELS[li];
+  G.loadLevel(li);                       // levelIndex is untouched (0): Ear Flutter stays off
+  const L = g.level;
+  const TL = 40, PW = p.w, PH = p.h;
+  L.enemies.forEach(e => { e.alive = false; e.pop = 0; });     // Gloomies can always be bopped or avoided
+  if (L.diary) L.diary.got = true;                             // (collected below by geometry instead)
+  if (L.ribbon) L.ribbon.got = true;
+  L.pans = [];
+  const goal = { x: L.goal.x, y: L.goal.y, w: L.goal.w, h: L.goal.h };
+  L.goal.x = 1e9;                                              // never end the level mid-analysis
+  // pickups, with the catch zones from update() / collectStoryPickups()
+  const items = [];
+  def.hearts.forEach(([c, r], k) => items.push({ id: 'heart ' + k + ' [' + c + ',' + r + ']', x: c * TL + 20, y: r * TL + 20, rx: 24, ry: 26 }));
+  def.stars.forEach(([c, r], k) => items.push({ id: 'star ' + k + ' [' + c + ',' + r + ']', x: c * TL + 20, y: r * TL + 20, rx: 26, ry: 28 }));
+  if (def.diary) items.push({ id: 'diary [' + def.diary + ']', x: def.diary[0] * TL + 20, y: def.diary[1] * TL + 20, rx: 26, ry: 30 });
+  if (def.ribbon && g.WORLDS[li].ribbon) items.push({ id: 'ribbon [' + def.ribbon + ']', x: def.ribbon[0] * TL + 20, y: def.ribbon[1] * TL + 20, rx: 26, ribbon: true });
+  const caught = (it, px, py) => {
+    const cx = px + PW / 2, cy = py + PH / 2;
+    return it.ribbon ? Math.abs(cx - it.x) < it.rx && cy < it.y + 40 : Math.abs(cx - it.x) < it.rx && Math.abs(cy - it.y) < it.ry;
+  };
+  const atGoal = (px, py) => px + PW > goal.x && py < goal.y + goal.h;
+  // standable surfaces: runs of solid tiles with open space above, plus each mover
+  const solid = (c, r) => G.solidAt(L, c, r);
+  const segs = [];
+  for (let r = 1; r < 12; r++) {
+    let cur = null;
+    for (let c = 0; c < L.cols; c++) {
+      if (solid(c, r) && !solid(c, r - 1)) {
+        if (cur && cur.c1 === c - 1) cur.c1 = c; else { cur = { id: 'S' + segs.length, row: r, c0: c, c1: c }; segs.push(cur); }
+      }
+    }
+  }
+  segs.forEach(s => { s.name = (s.row === 10 ? 'ground' : 'platform') + ' cols ' + s.c0 + '-' + s.c1 + ' row ' + s.row; });
+  L.movers.forEach((m, k) => segs.push({ id: 'M' + k, mover: k, name: 'mover ' + k + ' (' + def.movers[k].join(',') + ')' }));
+  const segAtFeet = () => {
+    const feet = p.y + PH;
+    for (let k = 0; k < L.movers.length; k++) {
+      const m = L.movers[k];
+      if (Math.abs(feet - (m.y - (m.dy || 0))) < 0.01 && p.x + PW > m.x && p.x < m.x + m.w) return segs.find(s => s.mover === k);
+    }
+    if (Math.abs(feet / TL - Math.round(feet / TL)) > 1e-6) return null;
+    const row = Math.round(feet / TL);
+    for (const c of [Math.floor(p.x / TL), Math.floor((p.x + PW - 1) / TL)]) {
+      const s = segs.find(s => !('mover' in s) && s.row === row && c >= s.c0 && c <= s.c1);
+      if (s) return s;
+    }
+    return null;
+  };
+  const held = { ArrowLeft: false, ArrowRight: false, Space: false };
+  const setKey = (code, down) => { if (held[code] !== down) { held[code] = down; t.hold(code, down); } };
+  const setMovers = (phase) => L.movers.forEach(m => {
+    m.t = phase; m.dx = 0; m.dy = 0;
+    if (m.axis === 'x') m.x = m.homeX + Math.sin(m.t) * m.range; else m.y = m.homeY + Math.sin(m.t) * m.range;
+  });
+  // where each mover can ever be (a jump that never comes near one doesn't depend on its phase)
+  const moverBox = L.movers.map(m => m.axis === 'x'
+    ? { x0: m.homeX - m.range, x1: m.homeX + m.range + m.w, y0: m.homeY, y1: m.homeY + m.h }
+    : { x0: m.homeX, x1: m.homeX + m.w, y0: m.homeY - m.range, y1: m.homeY + m.range + m.h });
+  // one jump: returns { land: seg|null, items: Set, goal }
+  function sim(from, x0, strat, d, phase) {
+    setKey('ArrowLeft', false); setKey('ArrowRight', false); setKey('Space', false); G.clearInput();
+    setMovers(phase);
+    const feet0 = 'mover' in from ? L.movers[from.mover].y : from.row * TL;
+    const lead = strat.runUp ? REACH.LEAD : 0;
+    p.x = x0 - d * lead * 4.5; p.y = feet0 - PH; p.vx = 0; p.vy = 0; p.onGround = true; p.airFrames = 0;
+    p.jumpLatch = false; p.fluttering = false; p.invuln = 0; p.hearts = 99;
+    const got = new Set(); let touched = false, goalHit = false, airRun = 0, wasAir = false, left = -1;
+    const near = items.filter(it => Math.abs(it.x - x0) < 420);
+    for (let f = 0; f < REACH.MAX_F + lead; f++) {
+      let dir = f < lead ? d : strat.dir(f - lead) * d;
+      if (strat.stopAfterLeave && left >= 0 && f - left >= strat.stopAfterLeave) dir = 0;
+      setKey('ArrowRight', dir > 0); setKey('ArrowLeft', dir < 0);
+      setKey('Space', strat.jump && f === lead);
+      G.step();
+      if (g.state !== 'playing') throw new Error('analyzer: left the playing state in ' + def.name);
+      for (const it of near) if (!got.has(it.id) && caught(it, p.x, p.y)) got.add(it.id);
+      if (!goalHit && atGoal(p.x, p.y)) goalHit = true;
+      if (!touched) touched = moverBox.some(b => p.x + PW > b.x0 - 8 && p.x < b.x1 + 8 && p.y + PH > b.y0 - 24 && p.y < b.y1 + 24);
+      if (p.y > 480) return { land: null, got, goal: goalHit, touched };
+      if (!p.onGround) { if (++airRun >= 2) { wasAir = true; if (left < 0) left = f; } continue; }
+      airRun = 0;
+      const s = segAtFeet();
+      if (s && (s !== from || wasAir)) return { land: s, got, goal: goalHit, touched };
+    }
+    return { land: segAtFeet(), got, goal: goalHit, touched };
+  }
+  // where Jump can be pressed: spots still standing on the surface (nothing solid in
+  // the way); for a run-up, the spot LEAD frames back must be one, and the press
+  // itself may come up to LEAD frames after running off the edge
+  function spots(from, phase, strat, d) {
+    const out = [];
+    const back = strat && strat.runUp ? d * REACH.LEAD * 4.5 : 0;
+    let lo, hi, ok;
+    if ('mover' in from) {
+      setMovers(phase);
+      const m = L.movers[from.mover];
+      lo = m.x - PW + 1; hi = m.x + m.w - 1;
+      ok = (x) => x + PW > m.x && x < m.x + m.w;
+    } else {
+      lo = from.c0 * TL - PW + 1; hi = (from.c1 + 1) * TL - 1;
+      ok = (x) => {
+        if (x < lo || x > hi || x < 0 || x + PW > L.pixWidth) return false;
+        for (let c = Math.floor(x / TL); c <= Math.floor((x + PW - 1) / TL); c++) if (solid(c, from.row - 1)) return false;
+        return true;
+      };
+    }
+    if (back > 0) hi += back; else lo += back;
+    for (let x = Math.ceil(lo); x <= hi; x += REACH.STRIDE) if (ok(x - back)) out.push(x);
+    return out;
+  }
+  // best contiguous run (px) per target: best over every way found, bestFwd over
+  // forward ones only (moving right, or straight up: never turning back to the left)
+  const best = new Map(), bestFwd = new Map();     // key 'from>to' / 'from>item' / 'from>goal' → { run, how }
+  const bump = (key, run, how, fwd) => {
+    for (const m of fwd ? [best, bestFwd] : [best]) { const b = m.get(key); if (!b || run > b.run) m.set(key, { run, how }); }
+  };
+  const strategies = reachStrategies();
+  function explore(from) {
+    const all = spots(from, 0, null, 1);
+    const nPh = L.movers.length ? REACH.PHASES : 1;
+    const cache = new Map();       // phase-0 results of jumps that never came near a mover
+    const perPhase = new Map();    // 'strat|d' → Map(target → [best run in each phase])
+    for (let ph = 0; ph < nPh; ph++) {
+      const phase = ph * 2 * Math.PI / REACH.PHASES;
+      for (const strat of strategies) for (const d of strat.noDir ? [1] : [1, -1]) {
+        let use = spots(from, phase, strat, d);
+        if (strat.edge) {      // walking off: only start near the edge being walked to
+          if ('mover' in from) continue;
+          const edgeX = d > 0 ? (from.c1 + 1) * TL : from.c0 * TL - PW;
+          use = use.filter(x => Math.abs(x - edgeX) <= REACH.EDGE_RUN);
+        }
+        const sk = strat.id + '|' + d;
+        if (!perPhase.has(sk)) perPhase.set(sk, new Map());
+        const sweep = perPhase.get(sk);
+        const runs = new Map();    // target → current run length (samples)
+        const flush = (k) => {
+          const n = runs.get(k); runs.delete(k);
+          if (!sweep.has(k)) sweep.set(k, new Array(nPh).fill(0));
+          sweep.get(k)[ph] = Math.max(sweep.get(k)[ph], n * REACH.STRIDE);
+        };
+        for (const x of use) {
+          const ck = strat.id + d + ':' + x;
+          let r = ph > 0 && !('mover' in from) ? cache.get(ck) : null;
+          if (!r) { r = sim(from, x, strat, d, phase); if (ph === 0 && !r.touched) cache.set(ck, r); }
+          const hits = new Set();
+          if (r.land) { hits.add(from.id + '>' + r.land.id); r.got.forEach(id => hits.add(from.id + '>' + id)); }
+          if (r.goal) hits.add(from.id + '>goal');
+          for (const k of [...runs.keys()]) if (!hits.has(k)) flush(k);
+          hits.forEach(k => runs.set(k, (runs.get(k) || 0) + 1));
+        }
+        for (const k of [...runs.keys()]) flush(k);
+      }
+    }
+    // with movers, a run only counts if a neighbouring start phase gives one at least as
+    // wide too (min over two adjacent phase samples), so no lucky single phase passes
+    for (const [sk, sweep] of perPhase) {
+      const [id, d] = sk.split('|');
+      for (const [k, arr] of sweep) {
+        let run = 0, at = 0;
+        for (let ph = 0; ph < nPh; ph++) {
+          const v = nPh === 1 ? arr[0] : Math.min(arr[ph], Math.max(arr[(ph + 1) % nPh], arr[(ph + nPh - 1) % nPh]));
+          if (v > run) { run = v; at = ph; }
+        }
+        if (run > 0) bump(k, run, id + (d > 0 ? ' R' : ' L') + (nPh > 1 ? ' ph' + at : ''), +d > 0);
+      }
+    }
+    // standing / walking along the surface (catches ground-level pickups)
+    if (!('mover' in from)) {
+      for (const x of all) {
+        for (const it of items) if (caught(it, x, from.row * TL - PH)) bump(from.id + '>' + it.id, 9999, 'walk along', true);
+        if (atGoal(x, from.row * TL - PH)) bump(from.id + '>goal', 9999, 'walk along', true);
+      }
+    }
+  }
+  const startSeg = segs.find(s => s.row === 10 && def.start[0] >= s.c0 && def.start[0] <= s.c1);
+  const done = new Set();
+  // explore everything reachable at all (comfortably or not) so "tight" spots are reported too
+  const queue = [startSeg];
+  while (queue.length) {
+    const s = queue.shift();
+    if (done.has(s.id)) continue;
+    done.add(s.id); explore(s);
+    for (const [k] of best) {
+      const [a, b] = k.split('>');
+      if (a !== s.id) continue;
+      const to = segs.find(x => x.id === b);
+      if (to && !done.has(to.id)) queue.push(to);
+    }
+  }
+  setKey('ArrowLeft', false); setKey('ArrowRight', false); setKey('Space', false); G.clearInput();
+  const isSeg = (id) => segs.some(s => s.id === id);
+  const segById = (id) => segs.find(s => s.id === id);
+  const targets = items.map(it => it.id).concat(['goal']);
+  // the comfortable graph over one set of runs (all ways, or forward-only)
+  function view(runsMap) {
+    const edges = (minRun) => {
+      const adj = new Map();
+      for (const [k, v] of runsMap) {
+        if (v.run < minRun) continue;
+        const [a, b] = k.split('>');
+        if (!adj.has(a)) adj.set(a, []);
+        adj.get(a).push(b);
+      }
+      return adj;
+    };
+    const closure = (adj) => {
+      const seen = new Set([startSeg.id]), todo = [startSeg.id];
+      while (todo.length) { const a = todo.pop(); for (const b of adj.get(a) || []) if (!seen.has(b) && isSeg(b)) { seen.add(b); todo.push(b); } }
+      return seen;
+    };
+    const comfy = closure(edges(REACH.WINDOW)), any = closure(edges(1));
+    const v = { comfy, any };
+    v.status = (target) => {        // 'ok' | 'tight' | 'unreachable', with the best way found
+      let bestC = null, bestA = null;
+      for (const [k, r] of runsMap) {
+        const [a, b] = k.split('>');
+        if (b !== target) continue;
+        if (comfy.has(a) && (!bestC || r.run > bestC.run)) bestC = { from: a, run: r.run, how: r.how };
+        if (any.has(a) && (!bestA || r.run > bestA.run)) bestA = { from: a, run: r.run, how: r.how };
+      }
+      if (bestC && bestC.run >= REACH.WINDOW) return { s: 'ok', via: bestC };
+      if (bestA) return { s: 'tight', via: bestA };
+      return { s: 'unreachable' };
+    };
+    // surfaces from which the goal can't be reached comfortably (dead ends)
+    const adjC = edges(REACH.WINDOW);
+    const canFinish = (id) => {
+      const seen = new Set([id]), todo = [id];
+      while (todo.length) {
+        const a = todo.pop();
+        if ((runsMap.get(a + '>goal') || { run: 0 }).run >= REACH.WINDOW) return true;
+        for (const b of adjC.get(a) || []) if (!seen.has(b) && isSeg(b)) { seen.add(b); todo.push(b); }
+      }
+      return false;
+    };
+    v.deadEnds = [...comfy].filter(id => !canFinish(id));
+    // every gap: the ground right after it is comfortably reachable
+    v.gaps = def.gaps.map(([s, n]) => {
+      const after = segs.find(x => x.row === 10 && x.c0 === s + n);
+      return { gap: [s, n], ok: !!after && comfy.has(after.id) };
+    });
+    v.surfaceStatus = segs.map(s => ({ s, st: comfy.has(s.id) ? 'ok' : any.has(s.id) ? 'tight' : 'unreachable' }));
+    return v;
+  }
+  const report = Object.assign(view(best), { world: def.name, segs, best, bestFwd, items, startSeg, segById, targets });
+  report.fwd = view(bestFwd);      // the same, using forward (rightward / straight-up) moves only
+  return report;
+}
+
+section('reachability: every pickup and goal, real physics, no flutter');
+{
+  // the catch zones the analyzer uses are the game's own
+  for (const src of [
+    'Math.abs((player.x+player.w/2) - h.x) < 24 && Math.abs((player.y+player.h/2) - h.y) < 26',
+    'Math.abs((player.x+player.w/2) - s.x) < 26 && Math.abs((player.y+player.h/2) - s.y) < 28',
+    'Math.abs(cx - r.x) < 26 && cy < r.y + 40',
+    'Math.abs(cx - d.x) < 26 && Math.abs(cy - d.y) < 30',
+    'player.x + player.w > g.x && player.y < g.y + g.h',
+  ]) check(SOURCE.includes(src), 'analyzer catch zone matches the game: ' + src);
+  const T = gotoWorld(0, { fn: true });
+  // the fast (function-wrapped) boot steps exactly like the real one: same jump, frame by frame
+  {
+    const real = gotoWorld(0);
+    const trace = (t, stepFn) => {
+      const p = t.game.player, out = [];
+      t.game.level.enemies.forEach(e => { e.alive = false; });
+      p.x = 14 * TILE_PX - 70; p.y = 10 * TILE_PX - p.h; p.vx = 0; p.vy = 0; p.onGround = true; p.airFrames = 0; p.invuln = 0;
+      t.hold('ArrowRight', true); t.hold('Space', true); stepFn(); t.hold('Space', false);
+      for (let i = 0; i < 40; i++) { stepFn(); out.push(p.x.toFixed(3) + ',' + p.y.toFixed(3)); }
+      t.hold('ArrowRight', false);
+      return out.join(' ');
+    };
+    const a = trace(real, () => real.frame()), b = trace(T, () => T.fn.step());
+    check(a === b, 'fast boot jump trace = real frame() jump trace');
+    // and the jump rises the ~123.5px the level design has to respect
+    const p = T.game.player; T.fn.loadLevel(0);
+    p.x = 4 * TILE_PX; p.y = 10 * TILE_PX - p.h; p.vy = 0; p.onGround = true; p.airFrames = 0;
+    T.hold('Space', true); T.fn.step(); T.hold('Space', false);
+    let top = p.y; for (let i = 0; i < 40; i++) { T.fn.step(); top = Math.min(top, p.y); }
+    check(Math.abs((10 * TILE_PX - p.h - top) - 123.5) < 0.01, 'max jump rise is 123.5px (got ' + (10 * TILE_PX - p.h - top).toFixed(2) + ')');
+    T.fn.clearInput();
+  }
+  // the analyzer catches the original bug: world 1's [40,6,3] (heart + star) as on main
+  {
+    const L0 = T.game.LEVELS[0], save = L0.platforms;
+    L0.platforms = [[14,7,3],[20,5,3],[40,6,3],[48,7,4],[56,5,3]];
+    const R = analyzeReach(T, 0);
+    L0.platforms = save;
+    check(R.status('heart 4 [41,5]').s === 'unreachable' && R.status('star 0 [42,3]').s === 'unreachable',
+      'analyzer flags main\'s world 1 [40,6,3] heart + star as unreachable');
+    check(R.status('heart 6 [57,4]').s === 'tight', 'analyzer flags main\'s world 1 [56,5,3] heart as tight (coyote-time only)');
+  }
+  // Forward route: everything must also be reachable moving right (or straight up)
+  // only, so no step relies on turning back. The original game has three hop-up-
+  // and-back spots (a step after a platform, jump back left onto it); they're fine
+  // as they are and listed here, so nothing new like them slips in unnoticed.
+  const BACK_HOPS = { 1: ['platform cols 16-18 row 6', 'heart 1 [17,5]'], 3: ['platform cols 8-10 row 6', 'heart 1 [9,5]'],
+                      4: ['platform cols 10-12 row 6', 'heart 1 [11,5]'] };
+  const backOnly = [];
+  let nTargets = 0;
+  T.game.LEVELS.forEach((def, li) => {
+    const R = analyzeReach(T, li);
+    const allowBack = BACK_HOPS[li] || [];
+    const fwdOk = (name, st) => {
+      if (st === 'ok') { check(!allowBack.includes(name), `${def.name}: BACK_HOPS entry "${name}" is reachable going forward now: drop it`); return; }
+      if (allowBack.includes(name)) backOnly.push(def.name.split('. ')[1] + ' ' + name);
+      else check(false, `${def.name}: ${name} is only reachable by turning back (forward: ${st})`);
+    };
+    for (const id of R.targets) {
+      const r = R.status(id); nTargets++;
+      check(r.s === 'ok', `${def.name}: ${id} is ${r.s}` + (r.via ? ` (best: ${r.via.run}px run from ${R.segById(r.via.from).name}, ${r.via.how})` : ''));
+      fwdOk(id, R.fwd.status(id).s);
+    }
+    R.segs.forEach((s, k) => fwdOk(s.name, R.fwd.surfaceStatus[k].st));
+    for (const { s, st } of R.surfaceStatus) check(st === 'ok', `${def.name}: ${s.name} is ${st}`);
+    for (const gp of R.gaps) check(gp.ok, `${def.name}: gap [${gp.gap}] can be crossed comfortably`);
+    for (const id of R.deadEnds) check(false, `${def.name}: from ${R.segById(id).name} the goal can't be reached comfortably`);
+  });
+  console.log('  ' + nTargets + ' pickups/goals reachable with a ≥' + REACH.WINDOW + 'px take-off window, every surface and gap too, no dead ends');
+  console.log('  reachable only by hopping back (original design): ' + backOnly.join('; '));
 }
 
 section('ribbon pickup → bloom → results say "found"');
