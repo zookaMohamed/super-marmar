@@ -232,6 +232,13 @@ const GLOOM_START = 0.15, GLOOM_HEARTS = 0.60;
 const BLOOM_FRAMES = 50;     // ribbon bloom to full colour
 const NAP_FRAMES = 78;       // out of hearts: a ~1.3s nap with Gudetama
 const PAN_BUBBLE_FRAMES = 90;
+// A player standing still settles 0.7px into the ground and is snapped back up on
+// alternate frames (the original physics), so onGround flickers true/false at
+// 30 Hz. Pose, walk bob, flutter puffs and the Jump check use a steadier
+// "grounded" instead: on the ground now or within GROUND_GRACE frames (also a
+// little coyote time after stepping off a ledge). A jump ends the grace at once.
+const GROUND_GRACE = 3;
+const JUMP_BUFFER = 4;       // a Jump tap shorter than a frame is remembered this many frames
 
 // ============================================================
 //  PIXEL SPRITES  (palette + char grids; '.' = transparent)
@@ -353,14 +360,15 @@ const SPR_STAR = [
   ".......",
 ];
 
-function drawSprite(spr, px, py, ps, flip) {
+// grey (optional, 0..1): draw it washed out by the Gloom (see tint)
+function drawSprite(spr, px, py, ps, flip, grey) {
   for (let r = 0; r < spr.length; r++) {
     const row = spr[r];
     for (let c = 0; c < row.length; c++) {
       const ch = row[c];
       if (ch === '.' || ch === ' ') continue;
-      const color = PAL[ch];
-      if (!color) continue;
+      if (!PAL[ch]) continue;
+      const color = grey ? tint(PAL[ch], grey) : PAL[ch];
       const dc = flip ? (row.length - 1 - c) : c;
       ctx.fillStyle = color;
       ctx.fillRect((px + dc * ps) | 0, (py + r * ps) | 0, Math.ceil(ps), Math.ceil(ps));
@@ -1181,14 +1189,15 @@ let napTimer = 0;
 
 const player = {
   x:0, y:0, w:24, h:32, vx:0, vy:0, facing:1, onGround:false,
-  hearts:3, score:0, stars:0, invuln:0, walkAnim:0,
+  hearts:3, score:0, stars:0, invuln:0, walkAnim:0, airFrames:0,
   checkpoint:{x:0,y:0},
 };
+let jumpBuffer = 0;            // frames left on a buffered Jump press (see JUMP_BUFFER)
 
 function loadLevel(i) {
   level = buildLevel(LEVELS[i]);
   player.x = level.start.x; player.y = level.start.y;
-  player.vx = 0; player.vy = 0; player.onGround = false;
+  player.vx = 0; player.vy = 0; player.onGround = false; player.airFrames = GROUND_GRACE + 1;
   player.hearts = 3; player.score = 0; player.stars = 0; player.invuln = 60;
   player.checkpoint = { x: level.start.x, y: level.start.y };
   player.fluttering = false; player.jumpLatch = false;
@@ -1225,6 +1234,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
 
   if (e.repeat) return;          // holding a key never skips through menus/scenes or re-toggles music
+  if (state === 'playing' && JUMP_KEYS.includes(e.code)) { jumpBuffer = JUMP_BUFFER; player.jumpLatch = false; }
   if (e.code === 'KeyM') { musicOn = !musicOn; }
 
   const primary = e.code === 'Enter' || JUMP_KEYS.includes(e.code);
@@ -1366,6 +1376,7 @@ function clearInput() {
   virtualInput.left = false;
   virtualInput.right = false;
   virtualInput.jump = false;
+  jumpBuffer = 0;
   document.querySelectorAll('.touch-btn.is-down').forEach(btn => btn.classList.remove('is-down'));
 }
 
@@ -1382,6 +1393,7 @@ function bindTouchControls() {
         return;
       }
       virtualInput[action] = true;
+      if (action === 'jump' && state === 'playing') { jumpBuffer = JUMP_BUFFER; player.jumpLatch = false; }
       if (action === 'jump') activatePrimary();
     };
     const release = (e) => {
@@ -1459,13 +1471,16 @@ function update() {
   else if (rightDown() && !leftDown()) { player.vx = MOVE_SPEED; player.facing = 1; }
   else player.vx = 0;
 
-  if (player.vx !== 0 && player.onGround) player.walkAnim += 0.3; else player.walkAnim = 0;
+  if (player.vx !== 0 && grounded(player)) player.walkAnim += 0.3; else player.walkAnim = 0;
 
   // jump (after a flutter landing, Jump must be let go first: see jumpLatch below)
   if (player.jumpLatch && !jumpDown()) player.jumpLatch = false;
-  if (jumpDown() && player.onGround && !player.jumpLatch) {
+  if ((jumpDown() || jumpBuffer > 0) && grounded(player) && !player.jumpLatch) {
     player.vy = JUMP_VEL; player.onGround = false; sfx.jump();
+    player.airFrames = GROUND_GRACE + 1;     // airborne now: no second jump from the grace
+    jumpBuffer = 0;
   }
+  if (jumpBuffer > 0) jumpBuffer--;
 
   // move X
   player.x += player.vx;
@@ -1483,6 +1498,7 @@ function update() {
   player.onGround = false;
   resolveAxis(player, 'y');
   collideMovers(player);
+  player.airFrames = player.onGround ? 0 : player.airFrames + 1;
   // landed while fluttering (still holding Jump): don't bounce straight back up,
   // so Marmar can stop on small platforms. Only possible from world 4 (flutter).
   if (player.fluttering && player.onGround) player.jumpLatch = true;
@@ -1512,7 +1528,7 @@ function update() {
       const falling = player.vy > 1;
       const onTop = (player.y + player.h) - e.y < 22;
       if (falling && onTop) {
-        e.alive = false; e.pop = POOF_FRAMES; player.vy = STOMP_BOUNCE;
+        e.alive = false; e.pop = POOF_FRAMES; player.vy = STOMP_BOUNCE; player.airFrames = GROUND_GRACE + 1;
         player.score += 50; totalScoreAdd(50); sfx.stomp();
       } else if (player.invuln === 0) {
         hurt();
@@ -1552,6 +1568,10 @@ function update() {
 }
 
 function totalScoreAdd(n){ totalScore += n; }
+
+// Steady "on the ground": on it this frame, or within GROUND_GRACE frames of it
+// (see GROUND_GRACE). Objects without airFrames fall back to onGround.
+function grounded(p) { return p.onGround || p.airFrames <= GROUND_GRACE; }
 
 // true when both bottom corners of p stand on solid tiles (not a mover, not a ledge edge)
 function onSolidTiles(p) {
@@ -1659,6 +1679,7 @@ function hurt() {
   player.x = player.checkpoint.x;
   player.y = player.checkpoint.y;
   player.vx = 0; player.vy = 0;
+  jumpBuffer = 0; player.airFrames = GROUND_GRACE + 1;   // no stray hop on respawn
 }
 
 // ============================================================
@@ -1675,55 +1696,130 @@ function cameraX() {
 // ============================================================
 //  RENDERING
 // ============================================================
+// ---------- the Gloom: a grey world ----------
+// While the world layer (sky, hills, clouds, tiles, movers, Gloomies) is drawn,
+// worldGrey = 1 - level.colour and every colour goes through tint(): the same
+// result as a 'saturation' blend of grey at that alpha (keep each colour's
+// luminance, lose that share of its colour) plus a soft grey haze, but done on
+// the colour strings themselves (cached), so it costs nothing per pixel.
+// Marmar, the friend, pickups, Gudetama and the HUD are drawn with worldGrey 0.
+let worldGrey = 0;
+const GLOOM_HAZE = [214, 210, 224], GLOOM_HAZE_SHARE = 0.18;
+const tintCache = new Map();
+function parseColour(c) {
+  let m = /^#([0-9a-f]{6})$/i.exec(c);
+  if (m) { const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255, 1]; }
+  m = /^#([0-9a-f]{3})$/i.exec(c);
+  if (m) return [0, 1, 2].map(i => parseInt(m[1][i] + m[1][i], 16)).concat([1]);
+  m = /^rgba?\(([^)]+)\)$/.exec(c);
+  if (m) { const v = m[1].split(',').map(Number); return [v[0], v[1], v[2], v.length > 3 ? v[3] : 1]; }
+  return null;
+}
+// tint(colour, grey): colour with `grey` (0..1, quantised to 1%) of its colour taken away
+function tint(colour, grey) {
+  const q = Math.round(grey * 100);
+  if (q <= 0) return colour;
+  const key = colour + '|' + q;
+  let out = tintCache.get(key);
+  if (out !== undefined) return out;
+  const c = parseColour(colour);
+  if (!c) out = colour;
+  else {
+    const g = q / 100, h = g * GLOOM_HAZE_SHARE;
+    const lum = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    const ch = [0, 1, 2].map(i => {
+      let v = c[i] + (lum - c[i]) * g;             // desaturate, keeping brightness
+      v += (GLOOM_HAZE[i] - v) * h;               // the soft grey haze
+      return Math.max(0, Math.min(255, Math.round(v)));
+    });
+    out = c[3] === 1 ? '#' + ch.map(v => (v < 16 ? '0' : '') + v.toString(16)).join('')
+                     : 'rgba(' + ch.join(',') + ',' + c[3] + ')';
+  }
+  tintCache.set(key, out);
+  return out;
+}
+function wc(colour) { return worldGrey > 0 ? tint(colour, worldGrey) : colour; }
+
+// The sky: a top-to-bottom blend drawn as solid horizontal bands, at most one
+// colour level apart (so it looks the same as a gradient), cached per world and
+// grey amount. A full-screen gradient fill is surprisingly slow on software /
+// older GPUs (measured ~3.6 ms a frame at 2x); solid bands are nearly free.
+const skyCache = new Map();
+function skyBands(def) {
+  const key = def.name + '|' + Math.round(worldGrey * 100);
+  let bands = skyCache.get(key);
+  if (bands) return bands;
+  const a = parseColour(wc(def.theme.top)), b = parseColour(wc(def.theme.bot));
+  const diff = Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+  const n = Math.max(2, Math.min(120, diff + 1));
+  bands = [];
+  for (let i = 0; i < n; i++) {
+    const t = n === 1 ? 0 : i / (n - 1);
+    const col = [0, 1, 2].map(k => Math.round(a[k] + (b[k] - a[k]) * t));
+    bands.push({ y: Math.round(i * VIEW_H / n), h: Math.round((i + 1) * VIEW_H / n) - Math.round(i * VIEW_H / n),
+                 color: '#' + col.map(v => (v < 16 ? '0' : '') + v.toString(16)).join('') });
+  }
+  if (skyCache.size > 200) skyCache.clear();
+  skyCache.set(key, bands);
+  return bands;
+}
+function drawSky(def) {
+  const bands = skyBands(def);
+  for (let i = 0; i < bands.length; i++) { ctx.fillStyle = bands[i].color; ctx.fillRect(0, bands[i].y, VIEW_W, bands[i].h); }
+}
+
+const RAINBOW_ARC = ['#ff9ec4','#ffcf9e','#fff59e','#b6f0a8','#a8d8ff','#d0b6ff'];
 function drawBackground(camx, def) {
   def = def || level.def;
   const th = def.theme;
   const pixWidth = def.width * TILE;
-  const grad = ctx.createLinearGradient(0,0,0,VIEW_H);
-  grad.addColorStop(0, th.top); grad.addColorStop(1, th.bot);
-  ctx.fillStyle = grad; ctx.fillRect(0,0,VIEW_W,VIEW_H);
+  drawSky(def);
 
   // rainbow arc for level 5
   if (th.rainbow) {
-    const cols = ['#ff9ec4','#ffcf9e','#fff59e','#b6f0a8','#a8d8ff','#d0b6ff'];
     const cxArc = VIEW_W/2 - camx*0.15, cyArc = VIEW_H + 120;
-    for (let i=0;i<cols.length;i++){
+    ctx.lineWidth = 14;
+    for (let i=0;i<RAINBOW_ARC.length;i++){
       ctx.beginPath();
-      ctx.strokeStyle = cols[i]; ctx.lineWidth = 14;
+      ctx.strokeStyle = wc(RAINBOW_ARC[i]);
       ctx.arc(cxArc, cyArc, 300 - i*14, Math.PI, 2*Math.PI);
       ctx.stroke();
     }
   }
 
-  // stars (night level)
+  // stars (night level): one path, one fill
   if (def.name.includes('Starry')) {
-    ctx.fillStyle = '#fff7c2';
+    ctx.fillStyle = wc('#fff7c2');
+    ctx.beginPath();
     for (let i=0;i<60;i++){
       const sx = ((i*137 - camx*0.3) % pixWidth) ;
       let px = ((sx % VIEW_W)+VIEW_W)%VIEW_W;
       const py = (i*73) % 220;
-      ctx.fillRect(px, py, 2, 2);
+      ctx.rect(px, py, 2, 2);
     }
+    ctx.fill();
   }
 
-  // parallax hills
-  ctx.fillStyle = th.hill;
+  // parallax hills (each row is one path, one fill)
+  ctx.fillStyle = wc(th.hill);
+  ctx.beginPath();
   for (let i=-1;i<8;i++){
     const hx = i*220 - (camx*0.4)%220;
-    ctx.beginPath();
+    ctx.moveTo(hx+110+150, VIEW_H-40);
     ctx.ellipse(hx+110, VIEW_H-40, 150, 90, 0, 0, Math.PI*2);
-    ctx.fill();
   }
-  ctx.fillStyle = th.hill2;
+  ctx.fill();
+  ctx.fillStyle = wc(th.hill2);
+  ctx.beginPath();
   for (let i=-1;i<9;i++){
     const hx = i*180 - (camx*0.6)%180;
-    ctx.beginPath();
+    ctx.moveTo(hx+90+120, VIEW_H-20);
     ctx.ellipse(hx+90, VIEW_H-20, 120, 70, 0, 0, Math.PI*2);
-    ctx.fill();
   }
+  ctx.fill();
 
   // clouds
-  ctx.fillStyle = th.cloud;
+  ctx.fillStyle = wc(th.cloud);
   for (let i=-1;i<7;i++){
     const cxp = i*260 - (camx*0.25)%260;
     const cyp = 40 + (i%3)*36;
@@ -1749,18 +1845,18 @@ function drawTiles(camx) {
       const x = c*TILE - camx, y = r*TILE;
       const above = solidAt(level, c, r-1);
       // body
-      ctx.fillStyle = (r >= GROUND_TOP) ? '#caa6e0' : '#ffc0e6';
+      ctx.fillStyle = wc((r >= GROUND_TOP) ? '#caa6e0' : '#ffc0e6');
       ctx.fillRect(x, y, TILE, TILE);
       // grassy / candy top
       if (!above) {
-        ctx.fillStyle = (r >= GROUND_TOP) ? '#9be08a' : '#ff8fd0';
+        ctx.fillStyle = wc((r >= GROUND_TOP) ? '#9be08a' : '#ff8fd0');
         ctx.fillRect(x, y, TILE, 8);
-        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.fillStyle = wc('rgba(255,255,255,0.5)');
         ctx.fillRect(x+4, y+2, 6, 3);
         ctx.fillRect(x+22, y+2, 6, 3);
       }
       // soil dots
-      ctx.fillStyle = 'rgba(0,0,0,0.06)';
+      ctx.fillStyle = wc('rgba(0,0,0,0.06)');
       ctx.fillRect(x+8, y+18, 4, 4);
       ctx.fillRect(x+26, y+26, 4, 4);
     }
@@ -1770,45 +1866,27 @@ function drawTiles(camx) {
 function drawMovers(camx){
   level.movers.forEach(m=>{
     const x = m.x - camx, y = m.y;
-    ctx.fillStyle = '#ffd24a';
+    ctx.fillStyle = wc('#ffd24a');
     ctx.fillRect(x, y, m.w, m.h);
-    ctx.fillStyle = '#ffe79a';
+    ctx.fillStyle = wc('#ffe79a');
     ctx.fillRect(x, y, m.w, 4);
-    ctx.fillStyle = '#e0a800';
+    ctx.fillStyle = wc('#e0a800');
     for (let i=6;i<m.w;i+=16) ctx.fillRect(x+i, y+m.h-4, 8, 3);
   });
 }
 
-// Gloomies are part of the grey world (drawn under the gloom overlay)
+// Gloomies are part of the grey world (their palette goes through wc())
 function drawGloomies(camx) {
   level.enemies.forEach(e=>{
     const ex = e.x - camx;
     if (e.alive) {
-      drawSprite(SPR_GLOOMIE, ex-2, e.y-2, 2, e.vx < 0);
+      drawSprite(SPR_GLOOMIE, ex-2, e.y-2, 2, e.vx < 0, worldGrey);
     } else if (e.pop > 0) {
       // the grump is bopped out: a happy little white cloud floats away
       const t = POOF_FRAMES - e.pop;
       drawHappyCloud(ex + 14 + Math.sin(t / 6) * 3, e.y + 12 - t * 1.3, Math.min(1, e.pop / 20));
     }
   });
-}
-
-// The Gloom: desaturate everything drawn so far by (1 - level.colour). A grey
-// fill with the 'saturation' blend keeps each pixel's brightness and takes its
-// colour; its alpha is how much. Works through the high-DPI scale transform
-// (it is just a fillRect in game coordinates).
-function drawGloom() {
-  const a = 1 - level.colour;
-  if (a <= 0.005) return;
-  ctx.save();
-  ctx.globalCompositeOperation = 'saturation';
-  if (ctx.globalCompositeOperation !== 'saturation') { ctx.restore(); return; }   // unsupported: stay in colour
-  ctx.fillStyle = 'rgba(128,128,128,' + a.toFixed(3) + ')';
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = 'rgba(214,210,224,' + (a * 0.18).toFixed(3) + ')';   // a soft grey haze
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  ctx.restore();
 }
 
 function drawEntities(camx) {
@@ -1849,14 +1927,14 @@ function drawEntities(camx) {
 function drawHappyCloud(x, y, alpha) {
   ctx.save();
   ctx.globalAlpha *= alpha;
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = wc('#ffffff');
   ctx.beginPath();
   ctx.arc(x - 9, y + 2, 7, 0, Math.PI*2);
   ctx.arc(x, y - 3, 9, 0, Math.PI*2);
   ctx.arc(x + 9, y + 2, 7, 0, Math.PI*2);
   ctx.arc(x, y + 4, 7, 0, Math.PI*2);
   ctx.fill();
-  ctx.fillStyle = PAL.k; ctx.strokeStyle = PAL.k; ctx.lineWidth = 1.5;
+  ctx.fillStyle = ctx.strokeStyle = wc(PAL.k); ctx.lineWidth = 1.5;
   ctx.fillRect(x - 4, y - 2, 2, 2);
   ctx.fillRect(x + 2, y - 2, 2, 2);
   ctx.beginPath(); ctx.arc(x, y + 1, 3, 0.15*Math.PI, 0.85*Math.PI); ctx.stroke();
@@ -2041,29 +2119,42 @@ const PLAYER_ART_H = { marmar_side: 50, marmar_idle: 46, marmar_jump: 46, marmar
 const PLAYER_ART_H_DEFAULT = 46;
 
 // Which sprite pose the player shows: walking, standing, rising or falling.
+// Uses the steady grounded() (not this frame's onGround, which flickers while
+// standing) so the sprite doesn't flip-flop; a real jump (vy < -1) shows at once.
 function playerPose(p) {
-  if (!p.onGround) return p.vy < 0 ? 'jump' : 'float';
+  if (!grounded(p) || p.vy < -1) return p.vy < 0 ? 'jump' : 'float';
   return p.vx !== 0 ? 'side' : 'idle';
 }
 
 function drawPlayer(camx, noBlink) {
-  if (!noBlink && player.invuln > 0 && Math.floor(player.invuln/4)%2===0) return; // blink
+  // hurt: a gentle blink (faint, not invisible, every 6 frames)
+  const faint = !noBlink && player.invuln > 0 && Math.floor(player.invuln / BLINK_FRAMES) % 2 === 0;
+  if (faint) { ctx.save(); ctx.globalAlpha = BLINK_ALPHA; }
+  drawPlayerBody(camx);
+  if (faint) ctx.restore();
+}
+const BLINK_FRAMES = 6, BLINK_ALPHA = 0.35;
+
+function drawPlayerBody(camx) {
   const px = player.x - camx;
   let py = player.y;
+  const steady = grounded(player);
   // tiny walk bob
-  if (player.vx !== 0 && player.onGround) py += Math.sin(player.walkAnim)*1.5;
-  // fluttering: a gentle sway and little puffs of air under the ears
-  if (player.fluttering) {
+  if (player.vx !== 0 && steady) py += Math.sin(player.walkAnim)*1.5;
+  // fluttering: a gentle sway and little puffs of air under the ears (only in the
+  // air: holding Jump while standing after a flutter landing must not flicker them)
+  if (player.fluttering && !steady) {
     const t = performance.now();
     py += Math.sin(t / 110) * 1.5;
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    const a0 = ctx.globalAlpha;        // < 1 while blinking
     for (let i = 0; i < 2; i++) {
       const k = ((t / 400) + i / 2) % 1;
-      ctx.globalAlpha = 1 - k;
+      ctx.globalAlpha = a0 * (1 - k);
       ctx.beginPath(); ctx.arc(px + player.w/2 - 26 - k * 6, py + 14 + k * 18, 3 + k * 3, 0, Math.PI*2); ctx.fill();
       ctx.beginPath(); ctx.arc(px + player.w/2 + 26 + k * 6, py + 14 + k * 18, 3 + k * 3, 0, Math.PI*2); ctx.fill();
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = a0;
   }
   // painted art: feet on the hitbox bottom, centred on the hitbox (the ears may
   // overhang it sideways; the hitbox itself is unchanged)
@@ -2078,14 +2169,23 @@ function drawPlayer(camx, noBlink) {
 
 // HUD layout: x positions of the diary icon, its count and the ribbon slot, and the
 // panel's right edge (they follow the score's width). Exposed for the tests.
+// Measured only when the score, page count or world changes (not every frame);
+// nameW is the level-name pill's width.
+let hudCache = { key: null, layout: null };
 function hudLayout() {
+  const pages = diaryCount();
+  const key = totalScore + '|' + pages + '|' + levelIndex;
+  if (hudCache.key === key) return hudCache.layout;
   ctx.font = 'bold 18px "Comic Sans MS", system-ui';
   const diaryX = 168 + ctx.measureText('Score ' + totalScore).width + 22;
   const countX = diaryX + 14;
-  let right = countX + ctx.measureText('x' + diaryCount()).width + 10;
+  let right = countX + ctx.measureText('x' + pages).width + 10;
   const ribbonX = WORLDS[levelIndex].ribbon ? right + 22 : null;
   if (ribbonX !== null) right = ribbonX + 30;
-  return { diaryX, countX, ribbonX, right };
+  ctx.font = 'bold 16px "Comic Sans MS", system-ui';
+  const nameW = ctx.measureText(LEVELS[levelIndex].name).width + 24;
+  hudCache = { key, layout: { diaryX, countX, ribbonX, right, nameW } };
+  return hudCache.layout;
 }
 
 function drawHUD() {
@@ -2121,7 +2221,7 @@ function drawHUD() {
   ctx.fillStyle = 'rgba(255,255,255,0.65)';
   const txt = level.def.name;
   ctx.font = 'bold 16px "Comic Sans MS", system-ui';
-  const w = ctx.measureText(txt).width + 24;
+  const w = hud.nameW;
   roundRect(VIEW_W - w - 10, 10, w, 30, 10); ctx.fill();
   ctx.fillStyle = '#a23a78';
   ctx.textAlign = 'center';
@@ -2258,15 +2358,17 @@ function drawLoading(cx, cy) {
   ctx.globalAlpha = 1;
 }
 
-// The grey world (sky, ground, movers, Gloomies) goes under the Gloom overlay;
-// Marmar, friends, Gudetama, pickups and the HUD are drawn on top in full colour.
+// The grey world (sky, ground, movers, Gloomies) is drawn washed out by the
+// Gloom (worldGrey, see tint); Marmar, friends, Gudetama, pickups and the HUD
+// are drawn in full colour.
 function drawWorldFrame(noBlink) {
   const camx = cameraX();
+  worldGrey = 1 - level.colour;
   drawBackground(camx);
   drawTiles(camx);
   drawMovers(camx);
   drawGloomies(camx);
-  drawGloom();
+  worldGrey = 0;
   drawEntities(camx);
   drawPlayer(camx, noBlink);
   drawFx(camx);
@@ -2774,7 +2876,11 @@ function fitBackingStore() {
   const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
   const shown = (canvas.clientWidth || VIEW_W) * dpr;        // device pixels across
   const k = Math.max(1, Math.min(2, Math.ceil(shown / VIEW_W - 0.01)));
-  if (k !== renderScale) { renderScale = k; canvas.width = VIEW_W * k; canvas.height = VIEW_H * k; }
+  // k depends only on the canvas's CSS width (set by the stylesheet, never by the
+  // backing size), so it can't flip-flop from frame to frame: the backing store
+  // is reallocated only when the window really changes size across a boundary.
+  let resized = false;
+  if (k !== renderScale) { renderScale = k; canvas.width = VIEW_W * k; canvas.height = VIEW_H * k; resized = true; }
   const ratio = shown / (VIEW_W * k);
   const exact = ratio >= 0.99 && Math.abs(ratio - Math.round(ratio)) < 0.01;
   if (exact !== renderPixelated && canvas.style) {
@@ -2783,11 +2889,37 @@ function fitBackingStore() {
   }
   ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
   ctx.imageSmoothingEnabled = false;   // pixel grids stay crisp; art turns smoothing on itself
+  return resized;                     // a resize clears the canvas: it must be redrawn
 }
 
-function frame() {
-  fitBackingStore();
-  ctx.clearRect(0,0,VIEW_W,VIEW_H);
+// Fixed timestep: the game always steps at 60 Hz, whatever the screen's refresh
+// rate. Real elapsed time (the rAF timestamp) is accumulated and spent in whole
+// 1/60 s steps; on a 120/144 Hz screen most frames run no step and draw nothing
+// (the canvas keeps the last picture), on a slow one a frame may run a few steps
+// (at most MAX_STEPS: after that the backlog is dropped, never a burst).
+// A hidden or blurred tab resets the clock, so coming back doesn't fast-forward.
+const STEP_MS = 1000 / 60, MAX_STEPS = 5, STEP_SLACK_MS = 1;
+let lastFrameTime = null, stepAcc = 0, stepCount = 0;
+function resetClock() { lastFrameTime = null; stepAcc = 0; }
+function stepsDue(now) {
+  if (lastFrameTime === null || now - lastFrameTime > 250 || now < lastFrameTime) {
+    lastFrameTime = now; stepAcc = 0;
+    return 1;                                  // first frame (or back from a pause): one step
+  }
+  stepAcc += now - lastFrameTime; lastFrameTime = now;
+  let n = 0;
+  // a small slack so vsync jitter (16.5ms, 16.9ms…) at 60 Hz still gives one step a frame
+  while (stepAcc >= STEP_MS - STEP_SLACK_MS && n < MAX_STEPS) { stepAcc -= STEP_MS; n++; }
+  if (n === MAX_STEPS) stepAcc = 0;
+  return n;
+}
+if (document.addEventListener) document.addEventListener('visibilitychange', resetClock);
+window.addEventListener('blur', resetClock);
+window.addEventListener('focus', resetClock);
+
+// one 1/60 s game step
+function step() {
+  stepCount++;
   if (state === 'playing') {
     update();
     if (state === 'playing') updateMovers();   // update may have changed state
@@ -2796,6 +2928,15 @@ function frame() {
   } else if (state === 'nap') {
     updateNap();
   }
+}
+
+function frame(now) {
+  if (typeof now !== 'number') now = performance.now();
+  const resized = fitBackingStore();
+  const n = stepsDue(now);
+  if (n === 0 && !resized) { requestAnimationFrame(frame); return; }   // nothing changed: keep the last picture
+  for (let i = 0; i < n; i++) step();
+  ctx.clearRect(0,0,VIEW_W,VIEW_H);
   if (state === 'start' && artReady()) { publishArt(); if (pendingStart) beginGame(); }
   if (state === 'start') drawStartScreen();
   else if (state === 'playing') { drawWorldFrame(); drawHUD(); }
@@ -2819,7 +2960,8 @@ window.__game = {
   get progress() { return progress; },
   get worldColour() { return level ? level.colour : null; },
   get napTimer() { return napTimer; },
-  colourTarget, flutterEnabled, diaryCount, hudLayout, DIARY_TOTAL, FLUTTER_WORLD, FLUTTER_FALL,
+  get stepCount() { return stepCount; },
+  colourTarget, flutterEnabled, tint, GROUND_GRACE, BLINK_FRAMES, BLINK_ALPHA, diaryCount, hudLayout, DIARY_TOTAL, FLUTTER_WORLD, FLUTTER_FALL,
   GLOOM_START, GLOOM_HEARTS, BLOOM_FRAMES, NAP_FRAMES, PAN_BUBBLE_FRAMES,
   player, SCENES, WORLDS, LEVELS, CHARS, CHAR_ART, CHAR_POSES, SPRITE_MANIFEST, SCENE_LAYOUT, SKIP_BOX, UI_TEXT,
   STAGE_Y, PLAYER_ART_H, PLAYER_ART_H_DEFAULT, playerPose, charArtFrame, charWidth, charDrawHeight,

@@ -45,12 +45,13 @@ function makeCtx(calls, opts = {}) {
   const special = {
     setTransform: (...a) => calls.push(['setTransform', ...a]),
     scale: (...a) => calls.push(['scale', ...a]),
-    drawImage: (img, ...a) => calls.push(['drawImage', img && img.src, ...a]),
+    drawImage: (img, ...a) => { const c = ['drawImage', img && img.src, ...a]; c.alpha = props.globalAlpha; calls.push(c); },
     setLineDash: (a) => calls.push(['setLineDash', a]),
+    arc: (...a) => calls.push(['arc', ...a]),
     fillText: (t, ...a) => calls.push(['fillText', String(t), ...a]),
     fillRect: (...a) => calls.push(['fillRect', props.globalCompositeOperation || 'source-over', String(props.fillStyle), ...a]),
     measureText: (t) => ({ width: approxWidth(String(t), fontSize(props.font)) }),
-    createLinearGradient: () => ({ addColorStop() {} }),
+    createLinearGradient: () => { const stops = []; return { addColorStop(o, c) { stops.push(c); }, toString: () => 'gradient(' + stops.join(',') + ')' }; },
     createRadialGradient: () => ({ addColorStop() {} }),
   };
   return new Proxy({}, {
@@ -60,7 +61,6 @@ function makeCtx(calls, opts = {}) {
       return () => {};           // every other ctx method is a no-op
     },
     set(_, k, v) {
-      if (k === 'globalCompositeOperation' && opts.noSaturation && v === 'saturation') return true;   // like a browser without it
       props[k] = v; return true;
     },
   });
@@ -108,12 +108,12 @@ function settleImages(images, mode) {
 
 // canvas shown at `cssW` CSS px wide (default: half size, 400x240) with a 4px
 // border, at page offset (10, 20); dpr = window.devicePixelRatio
-function boot({ art = 'load', cssW = 400, dpr, noSaturation = false } = {}) {
+function boot({ art = 'load', cssW = 400, dpr } = {}) {
   let now = 0;
   const images = [];
   const calls = [];
   let rafQueue = [];
-  const ctx = makeCtx(calls, { noSaturation });
+  const ctx = makeCtx(calls);
   const cssH = cssW * 480 / 800;
   const canvas = makeTarget({
     width: 800, height: 480, style: {},
@@ -150,9 +150,10 @@ function boot({ art = 'load', cssW = 400, dpr, noSaturation = false } = {}) {
 
   const api = {
     game, canvas, buttons, win, images, calls,
-    frame(n = 1) {
+    // n animation frames, dt ms apart (default 60 Hz; e.g. 1000/120 for a 120 Hz screen)
+    frame(n = 1, dt = 1000 / 60) {
       for (let i = 0; i < n; i++) {
-        now += 1000 / 60;
+        now += dt;
         const q = rafQueue; rafQueue = [];
         q.forEach(fn => fn(now));
       }
@@ -850,21 +851,38 @@ section('grey to colour');
   const t = gotoWorld(0);
   const g = t.game, hearts = g.level.hearts;
   check(Math.abs(g.worldColour - g.GLOOM_START) < 1e-9 && g.GLOOM_START <= 0.2, 'world starts ~85% grey (colour ' + g.worldColour + ')');
-  const satFill = () => t.calls.filter(c => c[0] === 'fillRect' && c[1] === 'saturation');
+  // The Gloom washes out the world's own colours (no full-screen blend pass):
+  // each colour keeps its luminance and loses (1 - colour) of its colour, plus a
+  // soft haze — the same maths as the old 'saturation' overlay at that alpha.
+  const expectTint = (hex, grey) => {
+    const q = Math.round(grey * 100) / 100, h = q * 0.18, haze = [214, 210, 224];
+    const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255];
+    const lum = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    return '#' + c.map((v, i) => { v += (lum - v) * q; v += (haze[i] - v) * h; return Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0'); }).join('');
+  };
+  check(g.tint('#caa6e0', 0) === '#caa6e0' && g.tint('#caa6e0', 0.004) === '#caa6e0', 'tint: no grey → the colour itself');
+  check(g.tint('#caa6e0', 0.85) === expectTint('#caa6e0', 0.85), 'tint matches the saturation-blend maths (' + g.tint('#caa6e0', 0.85) + ')');
+  const spread = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255]; return Math.max(...c) - Math.min(...c); };
+  check(spread(g.tint('#ff5fa6', 0.85)) < spread('#ff5fa6') * 0.3, '85% grey: hot pink is nearly grey');
+  check(g.tint('rgba(255,255,255,0.5)', 0.85) === 'rgba(' + expectTint('#ffffff', 0.85).slice(1).match(/../g).map(x => parseInt(x, 16)).join(',') + ',0.5)', 'tint keeps alpha on rgba colours');
+  const fills = () => t.calls.filter(c => c[0] === 'fillRect').map(c => c[2]);
   g.player.invuln = 0;                     // not blinking, so Marmar is drawn this frame
   t.calls.length = 0; t.frame();
-  const sat = satFill();
-  check(sat.length === 1 && /rgba\(128,128,128,0\.850\)/.test(sat[0][2]), 'one saturation overlay at alpha 0.85 (got ' + (sat[0] && sat[0][2]) + ')');
-  // order: world + Gloomies under the overlay, Marmar/friend/HUD over it
-  const idx = (pred) => t.calls.findIndex(pred);
-  const iSat = idx(c => c[0] === 'fillRect' && c[1] === 'saturation');
-  const iMarmar = idx(c => c[0] === 'drawImage' && /marmar_/.test(c[1]));
-  const iFriend = idx(c => c[0] === 'drawImage' && /mymelody_/.test(c[1]));
-  const iGloomie = t.calls.findIndex(c => c[0] === 'fillRect' && c[2] === '#bdb7c9');   // Gloomie cloud grey
-  const iHud = idx(c => c[0] === 'fillText' && /^Score /.test(c[1]));
-  check(iSat > 0 && iMarmar > iSat && iHud > iSat, 'Marmar and the HUD are drawn after (over) the Gloom');
-  check(iFriend === -1 || iFriend > iSat, 'the goal friend is drawn in full colour');
-  check(iGloomie === -1 || iGloomie < iSat, 'Gloomies are under the Gloom');
+  let f = fills();
+  check(!t.calls.some(c => c[0] === 'fillRect' && c[1] !== 'source-over'), 'no blend-mode fill at all (no saturation overlay)');
+  check(!f.some(c => /^rgba\((128,128,128|214,210,224),/.test(c)), 'no full-screen grey overlay fill');
+  check(f.includes(expectTint('#caa6e0', 0.85)) && !f.includes('#caa6e0'), 'ground tiles drawn 85% grey');
+  const skyTop = t.calls.find(c => c[0] === 'fillRect' && c[4] === 0 && c[5] === 800);
+  const skyBot = t.calls.filter(c => c[0] === 'fillRect' && c[5] === 800 && c[4] + c[6] === 480 && c[4] > 0)[0];
+  check(!!skyTop && skyTop[2] === expectTint('#bfe9ff', 0.85) && !!skyBot && skyBot[2] === expectTint('#eafaff', 0.85), 'sky blends between its 85%-grey top and bottom colours');
+  // Marmar, the friend and the HUD stay in full colour
+  const iMarmar = t.calls.findIndex(c => c[0] === 'drawImage' && /marmar_/.test(c[1]));
+  check(iMarmar > 0 && t.texts().some(x => /^Score /.test(x)), 'Marmar (painted art) and the HUD drawn');
+  check(f.includes('#ff5fa6') && !f.includes(expectTint('#ff5fa6', 0.85)), 'HUD hearts keep their full pink');
+  // a Gloomie on screen: its palette is grey-tinted
+  const e = g.level.enemies[0]; g.player.x = e.x - 200; g.player.invuln = 999; t.calls.length = 0; t.frame(); f = fills();
+  check(f.includes(expectTint('#bdb7c9', 0.85)) && !f.includes('#bdb7c9'), 'Gloomies are washed out with the world');
+  g.player.x = g.level.start.x; g.player.y = g.level.start.y; t.frame(30);
   // half the hearts → halfway to 70%
   const half = Math.floor(hearts.length / 2);
   for (let k = 0; k < half; k++) hearts[k].got = true;
@@ -872,6 +890,8 @@ section('grey to colour');
   check(Math.abs(g.colourTarget() - want) < 1e-9, `target with ${half}/${hearts.length} hearts = ${want.toFixed(3)}`);
   t.frame(60);
   check(Math.abs(g.worldColour - want) < 1e-9, 'displayed colour eases to it (' + g.worldColour.toFixed(3) + ')');
+  t.calls.length = 0; t.frame();
+  check(fills().includes(expectTint('#caa6e0', 1 - want)), 'tiles drawn at that grey amount');
   hearts.forEach(h => { h.got = true; });
   t.frame(60);
   check(Math.abs(g.worldColour - g.GLOOM_HEARTS) < 1e-9 && g.GLOOM_HEARTS >= 0.55 && g.GLOOM_HEARTS <= 0.65, 'every heart → ~60% colour, no more');
@@ -880,21 +900,16 @@ section('grey to colour');
   centreOn(p, r.x, r.y); p.invuln = 60; t.frame(g.BLOOM_FRAMES + 2);
   check(g.worldColour === 1, 'ribbon → 100% colour');
   t.calls.length = 0; t.frame();
-  check(satFill().length === 0, 'full colour: no saturation overlay drawn');
+  check(fills().includes('#caa6e0') && fills().includes('#bfe9ff') && fills().includes('#eafaff'), 'full colour: tiles and sky in their own colours');
   // castle: hearts restore up to 70%, no ribbon
   const c = gotoWorld(4);
   c.game.level.hearts.forEach(h => { h.got = true; });
   c.frame(80);
   check(c.game.level.ribbon === null && Math.abs(c.game.worldColour - c.game.GLOOM_HEARTS) < 1e-9, 'castle: no ribbon, hearts restore up to 60%');
-  // a browser without the 'saturation' blend: no overlay at all (the world just stays in colour)
-  const ns = gotoWorld(0, { noSaturation: true });
-  ns.calls.length = 0; ns.frame();
-  check(!ns.calls.some(c => c[0] === 'fillRect' && /^rgba\((128,128,128|214,210,224),/.test(c[2])), 'saturation unsupported → overlay skipped (no grey fill over the world)');
-  // drawn through the 2x high-DPI transform too
+  // the same through the 2x high-DPI transform
   const hd = gotoWorld(0, { cssW: 472, dpr: 3 });
   hd.calls.length = 0; hd.frame();
-  check(hd.game.renderScale === 2 && hd.calls.some(c => c[0] === 'fillRect' && c[1] === 'saturation' && c[3] === 0 && c[4] === 0 && c[5] === 800 && c[6] === 480),
-    'overlay covers the 800x480 game area under the 2x transform');
+  check(hd.game.renderScale === 2 && hd.calls.some(c => c[0] === 'fillRect' && c[2] === expectTint('#caa6e0', 0.85)), '2x backing: world drawn grey the same way');
 }
 
 section('diary page: popup pauses the level, resumes exactly');
@@ -904,7 +919,8 @@ section('diary page: popup pauses the level, resumes exactly');
   check(!!d && !d.got && g.diaryCount() === 0, 'world 2 diary page waiting');
   t.calls.length = 0; t.frame();
   check(t.texts().includes('x0'), 'HUD shows x0 diary pages');
-  centreOn(p, d.x, d.y + 6); p.vy = -3; p.vx = 0; p.invuln = 0;
+  // airFrames: a mid-air jump (teleported there, so not within the ground grace)
+  centreOn(p, d.x, d.y + 6); p.vy = -3; p.vx = 0; p.invuln = 0; p.airFrames = 99;
   t.frame();
   check(t.label() === 'scene:diary_2', 'picking it up opens Kuromi\'s page (got ' + t.label() + ')');
   check(g.diaryCount() === 1 && g.progress.diary[1] === true, 'diary count 1');
@@ -1126,9 +1142,11 @@ section('hurt + nap + Gudetama pans');
 section('ear flutter');
 {
   // original physics: vy += 0.7 each frame (max 16), whatever Jump does in the air
+  // (airFrames = 99: teleported high into the air, not just stepped off a ledge,
+  // so the GROUND_GRACE coyote jump doesn't apply)
   const fall = (t, holdJump, frames, how) => {
     const p = t.game.player;
-    p.x = 30 * TILE_PX; p.y = -200; p.vy = 0; p.vx = 0; p.onGround = false; p.invuln = 200;
+    p.x = 30 * TILE_PX; p.y = -200; p.vy = 0; p.vx = 0; p.onGround = false; p.airFrames = 99; p.invuln = 200;
     if (holdJump) (how === 'touch' ? t.holdJumpButton(true) : t.hold('Space', true));
     const vys = [];
     for (let i = 0; i < frames; i++) { t.frame(); vys.push(+p.vy.toFixed(6)); }
@@ -1160,7 +1178,7 @@ section('ear flutter');
   {
     const t = gotoWorld(3);
     const p = t.game.player;
-    p.x = 30 * TILE_PX; p.y = 4 * TILE_PX; p.vy = 0; p.onGround = false; p.invuln = 300;
+    p.x = 30 * TILE_PX; p.y = 4 * TILE_PX; p.vy = 0; p.onGround = false; p.airFrames = 99; p.invuln = 300;
     t.hold('Space', true);
     let k = 0; while (!p.onGround && k++ < 200) t.frame();
     check(p.onGround && p.jumpLatch, 'world 4: flutter landing latches Jump');
@@ -1172,7 +1190,7 @@ section('ear flutter');
     t.hold('Space', true); t.frame(); const v1 = p.vy; t.frame(); const v2 = p.vy; t.hold('Space', false);
     check(Math.min(v1, v2) < -12, 'the next press jumps normally');
     // touch button the same
-    p.y = 4 * TILE_PX; p.vy = 0; p.onGround = false; t.frame();
+    p.y = 4 * TILE_PX; p.vy = 0; p.onGround = false; p.airFrames = 99; t.frame();
     t.holdJumpButton(true);
     k = 0; while (!p.onGround && k++ < 200) t.frame();
     t.frame(10);
@@ -1180,7 +1198,7 @@ section('ear flutter');
     t.holdJumpButton(false); t.frame();
     // worlds 1–3: holding Jump still bunny-hops exactly as before
     const w1 = gotoWorld(0), q = w1.game.player;
-    q.x = 30 * TILE_PX; q.y = 4 * TILE_PX; q.vy = 0; q.onGround = false; q.invuln = 300;
+    q.x = 30 * TILE_PX; q.y = 4 * TILE_PX; q.vy = 0; q.onGround = false; q.airFrames = 99; q.invuln = 300;
     w1.hold('Space', true);
     k = 0; while (!q.onGround && k++ < 200) w1.frame();
     w1.frame();
@@ -1192,6 +1210,298 @@ section('ear flutter');
   const t = gotoWorld(2);
   t.teleportToGoal(); t.frame(); t.key('Escape'); t.frame(2);
   check(t.texts().includes(t.game.UI_TEXT.flutterTip[0]), 'Cloud Sky results: "' + t.game.UI_TEXT.flutterTip[0] + '"');
+}
+
+
+// ---------- steady pose, jump input, fixed timestep, gentle blink ----------
+// Ground tiles in world i where Marmar can walk `len` columns right from `col`
+// without gaps or anything at head height; returns the first such column.
+function flatRun(g, len) {
+  const L = g.level;
+  for (let c = 3; c + len < L.cols; c++) {
+    let ok = true;
+    for (let k = 0; k <= len && ok; k++) {
+      ok = L.solid[10][c + k] && !L.solid[9][c + k] && !L.solid[8][c + k] && !L.solid[7][c + k];
+    }
+    if (ok) return c;
+  }
+  return -1;
+}
+function quietLevel(g) {               // no Gloomies or pickups getting in the way
+  g.level.enemies.forEach(e => { e.alive = false; e.pop = 0; });
+  g.level.hearts.forEach(h => { h.got = true; });
+  g.level.stars.forEach(s => { s.got = true; });
+  if (g.level.diary) g.level.diary.got = true;
+  if (g.level.ribbon) g.level.ribbon.got = true;
+  g.level.colour = 1;
+  g.level.pans.forEach(p => { p.x = -9999; });
+}
+// which Marmar sprite was drawn this frame (null if none), plus every art src drawn
+function marmarDrawn(t) {
+  const imgs = t.calls.filter(c => c[0] === 'drawImage');
+  const m = imgs.filter(c => /marmar_/.test(c[1]));
+  return { pose: m.length ? /marmar_(\w+)\.png/.exec(m[0][1])[1] : null, count: m.length, alpha: m.length ? m[0].alpha : null,
+           srcs: imgs.map(c => c[1]).join('|'), y: m.length ? m[0][m[0].length - 3] : null };
+}
+const changes = (arr) => arr.reduce((n, v, i) => n + (i > 0 && v !== arr[i - 1] ? 1 : 0), 0);
+
+section('sky bands: a smooth blend without a gradient fill');
+{
+  const t = gotoWorld(3);                  // Starry Night: the biggest top-bottom difference
+  quietLevel(t.game);
+  t.calls.length = 0; t.frame();
+  const bands = t.calls.filter(c => c[0] === 'fillRect' && c[3] === 0 && c[5] === 800 && c[6] < 480);
+  let y = 0, maxStep = 0, ok = true;
+  const rgb = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  bands.forEach((b, i) => {
+    if (b[4] !== y || !Number.isInteger(b[6])) ok = false;
+    y = b[4] + b[6];
+    if (i) { const p = rgb(bands[i - 1][2]), c = rgb(b[2]); maxStep = Math.max(maxStep, ...c.map((v, k) => Math.abs(v - p[k]))); }
+  });
+  check(ok && y === 480, 'sky bands tile 0..480 with whole-pixel edges (' + bands.length + ' bands)');
+  check(bands[0][2] === '#3b2d6b' && bands[bands.length - 1][2] === '#6b5aa3', 'from the theme top colour to the bottom colour');
+  check(maxStep <= 1, 'neighbouring bands at most one colour level apart (max ' + maxStep + ')');
+}
+
+section('steady pose: no sprite flip-flop');
+{
+  const t = gotoWorld(0);
+  const g = t.game, p = g.player;
+  quietLevel(g);
+  const c0 = flatRun(g, 18);
+  check(c0 > 0, 'found a flat stretch in world 1 (col ' + c0 + ')');
+  p.x = c0 * TILE_PX + 4; p.y = 10 * TILE_PX - p.h; p.vy = 0; p.invuln = 0;
+  t.frame(20);
+  // the original physics still flicker onGround while standing (evidence of the cause)
+  const og = [];
+  for (let i = 0; i < 10; i++) { t.frame(); og.push(p.onGround); }
+  check(changes(og) >= 8, 'standing: raw onGround alternates every frame (physics unchanged): ' + og.map(Number).join(''));
+  // standing still for 120 frames: always idle, same art set every frame
+  const stand = [], srcs = new Set(), counts = new Set();
+  for (let i = 0; i < 120; i++) { t.calls.length = 0; t.frame(); const d = marmarDrawn(t); stand.push(d.pose); srcs.add(d.srcs); counts.add(d.count); }
+  check(stand.every(x => x === 'idle'), 'standing: idle on all 120 frames (' + [...new Set(stand)].join(',') + ')');
+  check(srcs.size === 1 && counts.size === 1 && counts.has(1), 'standing: the same art (Marmar + friend etc.) drawn every frame, Marmar exactly once');
+  // walking right for 120 frames: side on every frame, smooth bob (no 0/1.5px jitter)
+  t.hold('ArrowRight', true);
+  const walk = [], ys = [];
+  for (let i = 0; i < 120; i++) { t.calls.length = 0; t.frame(); const d = marmarDrawn(t); walk.push(d.pose); ys.push(d.y); }
+  t.hold('ArrowRight', false);
+  check(walk.every(x => x === 'side'), 'walking: side on all 120 frames (changes ' + changes(walk) + ')');
+  check(p.walkAnim > 30, 'walk animation keeps running while walking (walkAnim ' + p.walkAnim.toFixed(1) + ')');
+  let maxStep = 0;
+  for (let i = 2; i < ys.length; i++) maxStep = Math.max(maxStep, Math.abs(ys[i] - ys[i - 1]));
+  check(maxStep < 1.2, 'walking: drawn height changes smoothly frame to frame (max step ' + maxStep.toFixed(2) + 'px)');
+  // stop: back to idle once, then steady
+  const stop = [];
+  for (let i = 0; i < 30; i++) { t.calls.length = 0; t.frame(); stop.push(marmarDrawn(t).pose); }
+  check(changes(stop) === 0 && stop[0] === 'idle', 'stopping: idle and stays idle');
+  // jump: jump pose at once, float on the way down, idle after landing, each change once
+  t.hold('Space', true); t.calls.length = 0; t.frame(); const first = marmarDrawn(t).pose; t.hold('Space', false);
+  const air = [first];
+  for (let i = 0; i < 60; i++) { t.calls.length = 0; t.frame(); air.push(marmarDrawn(t).pose); }
+  check(first === 'jump', 'jump pose on the take-off frame');
+  check(changes(air) === 2 && air[air.length - 1] === 'idle' && air.includes('float'), 'jump → float → idle, no flicker (' + changes(air) + ' changes)');
+  // walking off a ledge: float after a few frames (not instantly, not never)
+  {
+    const t2 = gotoWorld(0), g2 = t2.game, q = g2.player;
+    quietLevel(g2);
+    const L = g2.level; let gap = -1;
+    for (let c = 4; c < L.cols - 3; c++) if (L.solid[10][c - 1] && !L.solid[10][c] && !L.solid[10][c + 1]) { gap = c; break; }
+    q.x = gap * TILE_PX - q.w - 30; q.y = 10 * TILE_PX - q.h; q.vy = 0; q.invuln = 0;
+    t2.frame(10);
+    t2.hold('ArrowRight', true);
+    const seq = [];
+    for (let i = 0; i < 28; i++) { t2.calls.length = 0; t2.frame(); seq.push(marmarDrawn(t2).pose); }   // (before the fall ends in a respawn)
+    t2.hold('ArrowRight', false);
+    check(changes(seq) === 1 && seq[0] === 'side' && seq[seq.length - 1] === 'float', 'walking off a ledge: side → float once (' + seq.join(',') + ')');
+  }
+  // riding a moving platform for 120 frames: steady idle
+  {
+    const t3 = gotoWorld(3), g3 = t3.game, q = g3.player, m = g3.level.movers[0];
+    quietLevel(g3);
+    q.x = m.x + m.w / 2 - q.w / 2; q.y = m.y - q.h; q.vy = 0; q.invuln = 0;
+    t3.frame(5);
+    const ride = []; let on = 0;
+    for (let i = 0; i < 120; i++) { t3.calls.length = 0; t3.frame(); ride.push(marmarDrawn(t3).pose); if (Math.abs(q.y + q.h - m.y) < 3) on++; }
+    check(on > 100, 'stayed on the mover (' + on + ' frames)');
+    check(ride.every(x => x === 'idle'), 'riding a mover: idle on all 120 frames (changes ' + changes(ride) + ')');
+  }
+  // world 4: standing with Jump held after a flutter landing: no flutter puffs flickering
+  {
+    const t4 = gotoWorld(3), g4 = t4.game, q = g4.player;
+    quietLevel(g4);
+    const c4 = flatRun(g4, 4);
+    q.x = c4 * TILE_PX + 4; q.y = 6 * TILE_PX; q.vy = 0; q.onGround = false; q.airFrames = 99; q.invuln = 0;
+    t4.hold('Space', true);
+    let k = 0; while (!q.onGround && k++ < 200) t4.frame();
+    const puffs = [], poses = [];
+    for (let i = 0; i < 40; i++) {
+      t4.calls.length = 0; t4.frame(); poses.push(marmarDrawn(t4).pose);
+      puffs.push(t4.calls.filter(c => c[0] === 'arc').length);
+    }
+    t4.hold('Space', false);
+    check(q.jumpLatch && poses.every(x => x === 'idle'), 'flutter landing with Jump held: steady idle (' + [...new Set(poses)].join(',') + ')');
+    check(new Set(puffs).size === 1, 'flutter landing with Jump held: the same draw calls every frame (no puff flicker)');
+  }
+  // art vs pixel-grid fallback never alternates: every frame of the playthrough above used art
+  check(stand.concat(walk, stop, air).every(x => x !== null), 'Marmar painted art drawn on every frame');
+}
+
+section('jump presses are never swallowed');
+{
+  const t = gotoWorld(0);
+  const g = t.game, p = g.player;
+  quietLevel(g);
+  const c0 = flatRun(g, 4);
+  let held1 = 0, tapped = 0;
+  for (let phase = 0; phase < 12; phase++) {
+    // a 1-frame press, at every phase of the standing settle/snap cycle
+    p.x = c0 * TILE_PX + 4; p.y = 10 * TILE_PX - p.h; p.vy = 0; p.invuln = 999;
+    t.frame(20 + phase);
+    t.hold('Space', true); t.frame(); t.hold('Space', false);
+    if (p.vy < -10) held1++;
+    t.frame(80);
+    // a tap entirely between two frames (keydown + keyup before the next frame)
+    p.x = c0 * TILE_PX + 4; p.y = 10 * TILE_PX - p.h; p.vy = 0;
+    t.frame(20 + phase);
+    t.key('Space'); t.frame();
+    if (p.vy < -10) tapped++;
+    t.frame(80);
+  }
+  check(held1 === 12, '1-frame Jump presses: ' + held1 + '/12 jumped');
+  check(tapped === 12, 'quick taps between frames: ' + tapped + '/12 jumped');
+  // touch Jump button tap too
+  p.x = c0 * TILE_PX + 4; p.y = 10 * TILE_PX - p.h; p.vy = 0; t.frame(21);
+  t.pressJumpButton(); t.frame();
+  check(p.vy < -10, 'a quick tap on the on-screen Jump button jumps');
+  t.frame(80);
+  // no double jump: pressing again right after take-off (inside the grace window) does nothing
+  p.x = c0 * TILE_PX + 4; p.y = 10 * TILE_PX - p.h; p.vy = 0; t.frame(20);
+  t.hold('Space', true); t.frame(); t.hold('Space', false);
+  const vys = [p.vy];
+  for (let i = 0; i < 4; i++) { t.key('Space'); t.frame(); vys.push(p.vy); }
+  check(vys.every((v, i) => i === 0 || Math.abs(v - (vys[i - 1] + 0.7)) < 1e-9), 'no second jump in the air (vy ' + vys.map(v => v.toFixed(1)).join(' ') + ')');
+  t.frame(80);
+  check(p.onGround || p.airFrames <= g.GROUND_GRACE, 'landed again');
+  // holding Jump down: jumps once per landing (world 1 bunny hop), never twice per hop
+  let takeoffs = 0, prev = 0;
+  t.hold('Space', true);
+  for (let i = 0; i < 200; i++) { t.frame(); if (p.vy < -12 && prev >= 0) takeoffs++; prev = p.vy; }
+  t.hold('Space', false);
+  check(takeoffs >= 4 && takeoffs <= 6, 'holding Jump: one take-off per hop (' + takeoffs + ' in 200 frames)');
+  // a tiny bit of coyote time: Jump just after walking off a ledge still works
+  const L = g.level; let gap = -1;
+  for (let c = 4; c < L.cols - 3; c++) if (L.solid[10][c - 1] && !L.solid[10][c] && !L.solid[10][c + 1]) { gap = c; break; }
+  p.x = gap * TILE_PX - p.w - 20; p.y = 10 * TILE_PX - p.h; p.vy = 0; t.frame(10);
+  t.hold('ArrowRight', true);
+  let k = 0; while (p.x < gap * TILE_PX && k++ < 30) t.frame();
+  t.frame(1);
+  t.hold('Space', true); t.frame(); t.hold('Space', false); t.hold('ArrowRight', false);
+  check(p.vy < -10, 'Jump 2 frames after stepping off a ledge still jumps (coyote time)');
+}
+
+section('fixed 60 Hz timestep at any refresh rate');
+{
+  const run = (hz, seconds, extra) => {
+    const t = gotoWorld(0);
+    const g = t.game, p = g.player;
+    quietLevel(g);
+    const c0 = flatRun(g, 18);
+    p.x = c0 * TILE_PX + 4; p.y = 10 * TILE_PX - p.h; p.vy = 0; p.invuln = 0;
+    t.frame(20);
+    const x0 = p.x, s0 = g.stepCount;
+    t.hold('ArrowRight', true);
+    let draws = 0;
+    const n = Math.round(hz * seconds);
+    for (let i = 0; i < n; i++) {
+      t.calls.length = 0; t.frame(1, 1000 / hz);
+      if (t.texts().some(x => /^Score /.test(x))) draws++;
+    }
+    t.hold('ArrowRight', false);
+    return { dx: p.x - x0, steps: g.stepCount - s0, draws, t, g, p };
+  };
+  const r60 = run(60, 1), r120 = run(120, 1), r144 = run(144, 1), r30 = run(30, 1);
+  check(r60.steps === 60 && Math.abs(r60.dx - 4.5 * 60) < 1e-6, '60 Hz: 60 steps, ' + r60.dx + 'px in 1s');
+  for (const [name, r] of [['120 Hz', r120], ['144 Hz', r144], ['30 Hz', r30]]) {
+    check(Math.abs(r.steps - 60) <= 1, name + ': ' + r.steps + ' game steps per second');
+    check(Math.abs(r.dx - r60.dx) <= 4.5 + 1e-6, name + ': moves ' + r.dx + 'px per second (60 Hz: ' + r60.dx + ')');
+  }
+  check(r120.draws >= 59 && r120.draws <= 61, '120 Hz: draws only when the game stepped (' + r120.draws + ' draws for 120 frames)');
+  check(r144.draws >= 59 && r144.draws <= 61, '144 Hz: ' + r144.draws + ' draws for 144 frames');
+  check(r30.draws === 30, '30 Hz: every frame draws, with 2 steps each');
+  // a jump at 120 Hz follows exactly the same arc as at 60 Hz
+  const arc = (hz) => {
+    const t = gotoWorld(0), g = t.game, p = g.player;
+    quietLevel(g);
+    const c0 = flatRun(g, 6);
+    p.x = c0 * TILE_PX + 4; p.y = 10 * TILE_PX - p.h; p.vy = 0; p.invuln = 0;
+    t.frame(21);
+    t.hold('Space', true);
+    const ys = [];
+    const per = hz / 60;
+    for (let i = 0; i < 40 * per; i++) { t.frame(1, 1000 / hz); if ((i + 1) % per === 0) ys.push(+p.y.toFixed(6)); }
+    t.hold('Space', false);
+    return ys;
+  };
+  check(JSON.stringify(arc(60)) === JSON.stringify(arc(120)), 'a jump at 120 Hz traces the same arc as at 60 Hz');
+  // a hidden tab coming back (a 5 s gap): one step, no burst of catch-up
+  {
+    const g = r60.g, s0 = g.stepCount, x0 = r60.p.x;
+    r60.t.frame(1, 5000);
+    check(g.stepCount - s0 === 1, 'after a 5 s gap: just one step (' + (g.stepCount - s0) + ')');
+    // a long hitch (200 ms): catches up at most 5 steps
+    const s1 = g.stepCount; r60.t.frame(1, 200);
+    check(g.stepCount - s1 === 5, 'a 200 ms hitch catches up at most 5 steps (' + (g.stepCount - s1) + ')');
+    r60.t.win.dispatch('blur', {}); const s2 = g.stepCount; r60.t.frame(1, 100);
+    check(g.stepCount - s2 === 1, 'after the window was blurred: the clock restarts (one step)');
+  }
+  // typing in scenes: same speed at 120 Hz
+  {
+    const t = boot(); t.frame(); t.key('Enter');
+    t.frame(1);
+    const sh0 = t.game.scene.shown;
+    t.frame(60, 1000 / 120);
+    const typed120 = t.game.scene.shown - sh0;
+    const u = boot(); u.frame(); u.key('Enter');
+    u.frame(1);
+    const sh1 = u.game.scene.shown;
+    u.frame(30);
+    const typed60 = u.game.scene.shown - sh1;
+    check(Math.abs(typed120 - typed60) < 1e-9 && typed60 > 0, 'scene text types at the same speed at 120 Hz (' + typed120 + ' vs ' + typed60 + ' chars in 0.5s)');
+  }
+}
+
+section('hurt blink: still there, but gentle');
+{
+  const t = gotoWorld(0);
+  const g = t.game, p = g.player;
+  quietLevel(g);
+  const c0 = flatRun(g, 4);
+  p.x = c0 * TILE_PX + 4; p.y = 10 * TILE_PX - p.h; p.vy = 0; t.frame(10);
+  p.invuln = 60;
+  const alphas = [];
+  for (let i = 0; i < 48; i++) { t.calls.length = 0; t.frame(); const d = marmarDrawn(t); alphas.push(d.count ? d.alpha : 0); }
+  check(alphas.every(a => a > 0), 'Marmar is never fully invisible while blinking');
+  check(alphas.some(a => Math.abs(a - g.BLINK_ALPHA) < 1e-9) && alphas.some(a => a === 1), 'blinks between full and faint (alpha ' + g.BLINK_ALPHA + ')');
+  // runs of equal alpha are BLINK_FRAMES (6) long, not 4
+  const runs = []; let run = 1;
+  for (let i = 1; i < alphas.length; i++) { if (alphas[i] === alphas[i - 1]) run++; else { runs.push(run); run = 1; } }
+  check(g.BLINK_FRAMES === 6 && runs.slice(1).every(r => r === 6), 'blink toggles every 6 frames (runs ' + runs.join(',') + ')');
+  t.frame(30);
+  t.calls.length = 0; t.frame();
+  check(p.invuln === 0 && marmarDrawn(t).alpha === 1, 'back to solid when the invulnerability ends');
+}
+
+section('backing store: no reallocation churn');
+{
+  for (const [cssW, dpr] of [[400, 2], [399, 2], [401, 2], [640, 1.25], [639, 1.25], [800, 1], [801, 1], [533, 1.5], [534, 1.5], [472, 3], [880, 2], [1000, 0.9]]) {
+    const t = boot({ cssW, dpr });
+    let sets = 0, w = t.canvas.width;
+    Object.defineProperty(t.canvas, 'width', { get: () => w, set: (v) => { sets++; w = v; }, configurable: true });
+    t.frame(120);
+    t.key('Enter'); t.frame(120);
+    check(sets <= 1, `css ${cssW}px @${dpr}x: backing store set ${sets} time(s) in 240 frames (width ${w})`);
+  }
 }
 
 section('script stays ES2018 (old iPads)');
