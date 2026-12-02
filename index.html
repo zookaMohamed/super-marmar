@@ -328,7 +328,7 @@
 </head>
 <body>
 <div id="wrap">
-  <canvas id="game" width="800" height="480"></canvas>
+  <canvas id="game" width="800" height="480" dir="rtl"></canvas>
   <div id="touchControls" aria-label="أزرار التحكم">
     <div class="touch-cluster" id="moveCluster" aria-label="الحركة">
       <button class="touch-btn" type="button" data-control="left" aria-label="إلى اليسار">&larr;</button>
@@ -1069,9 +1069,9 @@ const SCENES = {
     { kind:'note', props:[{p:'balloon', x:590}],
       text:'عزيزتي مرمر، أرى اللون الرمادي\nحتى التلال. أنا بخير، لكن بابي عالق.\nابحثي عن الشرائط، وابحثي عن أصدقائنا.\nمع حبي، كيتي' },
     { kind:'talk', who:'mymelody', pose:'worried',
-      text:'أوه! أوه لا! أوه، مرحبا!\nيمين أم يسار؟ وماذا لو اخترت خطأ؟' },
+      text:'أوه! أوه لا! أوه، مرحبا!\nيمين أم يسار؟ وماذا لو اخترت الطريق الخطأ؟' },
     { kind:'talk', who:'marmar', pose:'happy',
-      text:'لنختر طريقا معا.\nوإذا كان خطأ، نرجع ببساطة.' },
+      text:'لنختر طريقا معا.\nوإذا كان خطأ، فسنرجع ببساطة.' },
     { kind:'talk', who:'mymelody', pose:'happy', props:[{p:'ribbon', x:400, y:150, color:'#ff4d5e'}],
       cast:[{who:'marmar', pose:'happy', x:300}, {who:'mymelody', pose:'happy', x:500, flip:true}],
       text:'اخترنا الطريق الخطأ ورجعنا!\nوكان كل شيء بخير! هي هي!\nووجدتِ الشريطة الحمراء! مرحى!' },
@@ -1090,7 +1090,7 @@ const SCENES = {
       text:'خبأت كعكة القرفة للحفلة.\nهل تريد نصفها؟' },
     { kind:'talk', who:'pompompurin', pose:'eat', props:[{p:'pudding', x:640, ribbon:'#ff9a3c'}],
       cast:[{who:'marmar', pose:'happy', x:280}, {who:'pompompurin', pose:'eat', x:480, h:100, flip:true}],
-      text:'الحلوى التي نتقاسمها تأتي مع أصحاب!\nالبودينغ أولا. والقلق لاحقا.\nشريطتك البرتقالية جميلة على البودينغ!' },
+      text:'الحلوى أطيب مع الأصحاب!\nالبودينغ أولا. والقلق لاحقا.\nشريطتك البرتقالية جميلة على البودينغ!' },
   ]},
 
   w3_intro: { bg:2, ground:SKY_GROUND,
@@ -1112,7 +1112,7 @@ const SCENES = {
     { kind:'talk', who:'retsuko', pose:'angry', props:['thunder'],
       text:'قلت "كل شيء بخير" طوال اليوم.\nولم يكن بخير أبدا! غرررررر!' },
     { kind:'talk', who:'marmar', pose:'happy', props:['thunder'],
-      text:'لا بأس أن تغضبي.\nهل تريدين أن تغني غضبك معنا؟' },
+      text:'لا بأس أن تغضبي.\nهل تريدين أن تغني معنا حتى يخرج غضبك؟' },
     { kind:'talk', who:'retsuko', pose:'cheer', props:[{p:'ribbon', x:400, y:150, color:'#3f8fff'}],
       cast:[{who:'marmar', pose:'cheer', x:280}, {who:'retsuko', pose:'cheer', x:500, h:100, flip:true}],
       text:'لا لا لااا! صار الرعد طبولا!\nصفت السماء. انظري، أذناك ترتفعان!' },
@@ -1182,7 +1182,7 @@ const SCENES = {
       caption:'"هذه لك. ضاعت في الطريق."' },
     { kind:'note', name:'كورومي تقرأ دعوتها', bg:['#5a4a7a','#a99cc0'], ground:GREY_GROUND, props:['gloom'],
       cast:[{who:'marmar', x:300}, {who:'kuromi', x:500, flip:true}],
-      text:'عزيزتي كورومي،\nلن تكون حفلة من دونك.\nمع حبي، هالو كيتي' },
+      text:'عزيزتي كورومي،\nالحفلة لن تكون حفلة من دونك.\nمع حبي، هالو كيتي' },
     { kind:'book', bg:['#a99cc0','#ffd9f0'], props:['confetti'],
       cast:[{who:'marmar', pose:'happy', x:320, h:110}, {who:'kuromi', pose:'happy', x:500, h:110, flip:true}],
       caption:'"…أنا مدعوة؟"\n"كنت مدعوة دائما."' },
@@ -1198,10 +1198,10 @@ const SCENES = {
       caption:'أحضر بوتشاكو وكيروبي الشريطتين الصفراء والخضراء.\nوكانت الأخيرة في يد كورومي.' },
     { kind:'book', bg:['#bfe9ff','#fff0f8'], props:['rainbow','hills','balloons'],
       cast:[{who:'marmar', pose:'cheer', x:400, y:230, h:80}],
-      caption:'وعادت الألوان كلها مرة واحدة.' },
+      caption:'وعادت الألوان كلها في لحظة واحدة.' },
     { kind:'talk', who:'hellokitty', pose:'wave', bg:['#ffd9f0','#d7f0ff'], props:['rainbow'],
       cast:[{who:'marmar', pose:'happy', x:320}, {who:'hellokitty', pose:'wave', x:490, flip:true}],
-      text:'كل يوم قوس قزح يحتاج إلى مساعد.\nوهذه السنة، كانت عندنا بطلة!' },
+      text:'كل حفلة قوس قزح تحتاج إلى مساعد.\nوهذه السنة، كانت عندنا بطلة!' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['rainbow','confetti'],
       cast:[{who:'pompompurin', pose:'cheer', x:101, h:72}, {who:'mymelody', pose:'cheer', x:178, h:76},
             {who:'kuromi', pose:'cheer', x:258, h:86}, {who:'marmar', pose:'cheer', x:400, h:120},
@@ -1221,7 +1221,7 @@ const SCENES = {
   diary_4: { overlay:true, pages: [{ kind:'diary', name:'الشكوى رقم 4',
     text:'سأقيم حفلتي الخاصة في القلعة.\nفيها كعكة بنفسجية. إنها أفضل حفلة.\nالضيوف حتى الآن: أنا.' }]},
   diary_5: { overlay:true, pages: [{ kind:'diary', name:'الشكوى رقم 5',
-    text:'قبعة الحفلة تحك رأسي.\nالكعكة كبيرة جدا على واحدة.\nأظن أنني أخطأت.\nولا أعرف كيف أصلح ذلك.' }]},
+    text:'قبعة الحفلة تحك رأسي.\nالكعكة كبيرة جدا عليّ وحدي.\nأظن أنني أخطأت.\nولا أعرف كيف أصلح ذلك.' }]},
   // bonus page after the finale when all five were found
   diary_bonus: { bg:['#ffe3f5','#e8dcff'], props:['confetti'], pages: [{ kind:'diary', name:'هذه ليست شكوى', bonus:true,
     text:'ذهبت إلى حفلة. كانت لا بأس بها.\n(كان أجمل يوم في حياتي.)\nملاحظة: مرمر يمكنها البقاء.' }]},
@@ -2462,7 +2462,7 @@ const UI_TEXT = {
   gudetama:     ['"…هل انتهى الأمر؟ أريد أن أعود للنوم."', 20],
   loading:      ['جار التحميل…', 22],
   ribbonGet:    ['الشريطة {name}!', 24],
-  flutterTip:   ['أذناي صارتا أخف! اضغطي القفز مطولا لترفرفي!', 22],
+  flutterTip:   ['أذناي صارتا أخف! اضغطي زر القفز مطولا لترفرفي!', 22],
   diaryTotal:   ['صفحات اليوميات: {n}/{total}', 22],
   diaryHeader:  ['يوميات كورومي السرية', 18],
   panMeh:       ['…لا يهم.', 15],
