@@ -329,20 +329,20 @@
 <body>
 <div id="wrap">
   <canvas id="game" width="800" height="480" dir="rtl"></canvas>
-  <div id="touchControls" aria-label="أزرار التحكم">
-    <div class="touch-cluster" id="moveCluster" aria-label="الحركة">
-      <button class="touch-btn" type="button" data-control="left" aria-label="إلى اليسار">&larr;</button>
-      <button class="touch-btn" type="button" data-control="right" aria-label="إلى اليمين">&rarr;</button>
+  <div id="touchControls" aria-label="زراير اللعب">
+    <div class="touch-cluster" id="moveCluster" aria-label="اتحركي">
+      <button class="touch-btn" type="button" data-control="left" aria-label="شمال">&larr;</button>
+      <button class="touch-btn" type="button" data-control="right" aria-label="يمين">&rarr;</button>
     </div>
-    <div class="touch-cluster" id="actionCluster" aria-label="القفز والموسيقى">
-      <button class="touch-btn fs" id="fsBtn" type="button" aria-label="ملء الشاشة"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button class="touch-btn mute" type="button" data-control="mute" aria-label="تشغيل الموسيقى أو إيقافها">M</button>
-      <button class="touch-btn jump" type="button" data-control="jump" aria-label="القفز">&uarr;</button>
+    <div class="touch-cluster" id="actionCluster" aria-label="النط والمزيكا">
+      <button class="touch-btn fs" id="fsBtn" type="button" aria-label="الشاشة كلها"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button class="touch-btn mute" type="button" data-control="mute" aria-label="شغّلي المزيكا أو اقفليها">M</button>
+      <button class="touch-btn jump" type="button" data-control="jump" aria-label="نطّي">&uarr;</button>
     </div>
   </div>
-  <div id="rotateHint" role="note" dir="rtl"><span>أديري الهاتف بالعرض لتكبر اللعبة <span class="spin">&#8635;</span></span><button type="button" id="rotateHintClose" aria-label="إخفاء هذه النصيحة">&times;</button></div>
+  <div id="rotateHint" role="note" dir="rtl"><span>لفّي الموبايل بالعرض عشان اللعبة تكبر <span class="spin">&#8635;</span></span><button type="button" id="rotateHintClose" aria-label="اقفلي النصيحة دي">&times;</button></div>
   <div id="safeProbe"></div>
-  <div id="hint" dir="rtl">الحركة: <b dir="ltr">&larr; &rarr;</b> &nbsp;•&nbsp; القفز: <b>Space</b> أو <b>&uarr;</b> &nbsp;•&nbsp; الموسيقى: <b>M</b></div>
+  <div id="hint" dir="rtl">اتحركي: <b dir="ltr">&larr; &rarr;</b> &nbsp;•&nbsp; نطّي: <b>Space</b> أو <b>&uarr;</b> &nbsp;•&nbsp; المزيكا: <b>M</b></div>
 </div>
 <script>
 "use strict";
@@ -549,13 +549,13 @@ const CHARS = {
   retsuko:     { name: 'ريتسوكو',     color: '#e9875a', accent: '#fff3e6' },
   kiki:        { name: 'كيكي',        color: '#9fd0ff', accent: '#3d6fb3' },
   lala:        { name: 'لالا',        color: '#ffc0e3', accent: '#c2408a' },
-  gudetama:    { name: 'غوديتاما',    color: '#ffd23a', accent: '#b07a00' },
+  gudetama:    { name: 'جوديتاما',    color: '#ffd23a', accent: '#b07a00' },
   chococat:    { name: 'تشوكوكات',    color: '#3b3138', accent: '#ffffff', dark: true },
   tuxedosam:   { name: 'تكسيدو سام',  color: '#7fa6e8', accent: '#ff5f6f' },
   badtzmaru:   { name: 'باتز مارو',   color: '#2e2730', accent: '#ffce3d', dark: true },
   pochacco:    { name: 'بوتشاكو',     color: '#ffffff', accent: '#2e2730' },
   keroppi:     { name: 'كيروبي',      color: '#8fd66b', accent: '#e8456b' },
-  hangyodon:   { name: 'هانغيودون',   color: '#7fc8c0', accent: '#2f6f78' },
+  hangyodon:   { name: 'هانجيودون',   color: '#7fc8c0', accent: '#2f6f78' },
 };
 
 // Real art, filled in by publishArt() below:
@@ -997,22 +997,22 @@ const LEVELS = [
 //    friends: who waits beside Kitty's balloon at the goal
 //    cheer:   line on the results screen
 //    ribbon:  { name, color } found in this world (null: given in the finale);
-//             name is the Arabic colour adjective, feminine to agree with الشريطة
+//             name is the Egyptian colour word that follows الشريطة (الحمرا، البرتقاني...)
 //    final:   last world — results screen says "Almost there!" instead
 //    intro:   scene before the world starts (optional)
 //    outro:   scene when Marmar reaches the balloon (then the results screen)
 //    after:   scene between this world's results screen and the next world
 // ============================================================
 const WORLDS = [
-  { title: '1. المرج الزهري',   banner: 'أين ذهبت ماي ميلودي؟',      friends: ['mymelody'],    cheer: 'ماي ميلودي تبتسم من جديد!',
-    ribbon: { name: 'الحمراء',    color: '#ff4d5e' }, outro: 'w1_end' },
-  { title: '2. أرض الحلوى',     banner: 'من يحرس البودينغ؟',          friends: ['pompompurin'], cheer: 'بورين يتقاسم البودينغ مع الجميع!',
-    ribbon: { name: 'البرتقالية', color: '#ff9a3c' }, outro: 'w2_end' },
-  { title: '3. سماء الغيوم',    banner: 'من يصنع هذا الرعد؟',         friends: ['retsuko'],     cheer: 'صارت العاصفة حفلة غناء!',
-    ribbon: { name: 'الزرقاء',    color: '#3f8fff' }, outro: 'w3_end', intro: 'w3_intro' },
-  { title: '4. ليلة النجوم',    banner: 'من أطفأ النجوم؟',            friends: ['kiki','lala'], cheer: 'عادت النجوم إلى السماء!',
-    ribbon: { name: 'النيلية',    color: '#5a4bd1' }, outro: 'w4_end', after: 'interlude' },
-  { title: '5. قلعة قوس قزح',   banner: 'بقيت دعوة أخيرة لنوصلها.',   friends: ['kuromi'],      cheer: 'حان الوقت لنعطي كورومي دعوتها.',
+  { title: '1. جنينة الورد',    banner: 'ماي ميلودي راحت فين؟',      friends: ['mymelody'],    cheer: 'ماي ميلودي رجعت تضحك تاني!',
+    ribbon: { name: 'الحمرا',     color: '#ff4d5e' }, outro: 'w1_end' },
+  { title: '2. بلد الحلويات',   banner: 'مين بيحرس البودينج؟',        friends: ['pompompurin'], cheer: 'بورين بيقسم البودينج مع الكل!',
+    ribbon: { name: 'البرتقاني',  color: '#ff9a3c' }, outro: 'w2_end' },
+  { title: '3. سما السحاب',     banner: 'مين اللي عامل الرعد ده؟',    friends: ['retsuko'],     cheer: 'العاصفة بقت حفلة غُنا!',
+    ribbon: { name: 'الزرقا',     color: '#3f8fff' }, outro: 'w3_end', intro: 'w3_intro' },
+  { title: '4. ليلة النجوم',    banner: 'مين طفّى النجوم؟',           friends: ['kiki','lala'], cheer: 'النجوم رجعت السما تاني!',
+    ribbon: { name: 'النيلي',     color: '#5a4bd1' }, outro: 'w4_end', after: 'interlude' },
+  { title: '5. قلعة قوس قزح',   banner: 'فاضل دعوة أخيرة نوصّلها.',   friends: ['kuromi'],      cheer: 'يلا نوصّل لكورومي دعوتها!',
     ribbon: null, final: true, outro: 'w5_end', intro: 'w5_intro' },
 ];
 
@@ -1038,43 +1038,43 @@ const SCENES = {
   opening: { pages: [
     { kind:'book', bg:['#bfe9ff','#fff0f8'], props:['rainbow','hills'],
       cast:[{who:'marmar', pose:'happy', x:400, y:236, h:76}],
-      caption:'مرة واحدة في كل سنة، يمتد قوس قزح فوق الوادي كله.' },
+      caption:'مرة في السنة، قوس قزح بيطلع ويعدّي فوق الوادي كله.' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['rainbow','castle','balloons'],
       cast:[{who:'hellokitty', pose:'wave', x:220, h:110}, {who:'mymelody', pose:'happy', x:330, h:82},
             {who:'pompompurin', pose:'happy', x:420, h:78}, {who:'keroppi', pose:'happy', x:500, h:66}],
-      caption:'وفي القمة، تقيم هالو كيتي حفلة للجميع.' },
+      caption:'وفوق خالص، هالو كيتي بتعمل حفلة للكل.' },
     { kind:'book', bg:['#d7f0ff','#fff7fd'], props:['balloons', {p:'purpleBalloon', x:660, y:120}],
       cast:[{who:'tuxedosam', pose:'wave', x:300, h:100}],
-      caption:'هذه السنة، ضاعت دعوة واحدة. ولم يعرف أحد.' },
+      caption:'السنة دي، دعوة واحدة تاهت. ومحدش خد باله.' },
     { kind:'book', bg:['#4a3c80','#b79fd8'], ground:NIGHT_GROUND, props:['castle','bow'],
       cast:[{who:'kuromi', pose:'angry', x:300, h:110}],
-      caption:'ظنت كورومي أن لا أحد يريدها. فشدت العقدة الكبيرة.' },
+      caption:'كورومي افتكرت إن محدش عايزها. فشدّت الفيونكة.' },
     { kind:'book', bg:GREY_BG, ground:GREY_GROUND, props:['ribbons','gloom'],
       cast:[],
-      caption:'سقط قوس قزح. واختفت الألوان. وجاءت العتمة.' },
+      caption:'قوس قزح وقع. والألوان راحت. والضلمة جت.' },
     { kind:'book', bg:GREY_BG, ground:GREY_GROUND, props:['gloom', {p:'envelope', x:446, y:352, s:1.3, front:true}],
       cast:[{who:'marmar', pose:'happy', x:400, h:120}],
-      caption:'لكن جروة صغيرة واحدة بقيت تبتسم.\nارفعي أذنيك يا مرمر!' },
+      caption:'بس فيه جروة صغيرة لسه بتضحك.\nودانك لفوق يا مرمر!' },
     { kind:'talk', who:'chococat', pose:'happy', bg:GREY_BG, ground:GREY_GROUND,
       cast:[{who:'marmar', pose:'happy', x:300}, {who:'chococat', pose:'happy', x:500, flip:true}],
-      text:'أنت لست عابسة!\nكل الآخرين عابسون.' },
+      text:'إنتِ مش مكشّرة!\nكل الباقيين مكشّرين.' },
     { kind:'talk', who:'chococat', pose:'happy', bg:GREY_BG, ground:GREY_GROUND,
       cast:[{who:'marmar', pose:'happy', x:300}, {who:'chococat', pose:'happy', x:500, flip:true}],
-      text:'وهذا يجعلك أنفع جروة\nفي الوادي كله.' },
+      text:'وده يخليكي أشطر جروة\nفي الوادي كله.' },
   ]},
 
   w1_end: { bg:0,
     cast:[{who:'marmar', x:300}, {who:'mymelody', pose:'worried', x:500, flip:true}],
     pages: [
     { kind:'note', props:[{p:'balloon', x:590}],
-      text:'عزيزتي مرمر، أرى اللون الرمادي\nحتى التلال. أنا بخير، لكن بابي عالق.\nابحثي عن الشرائط، وابحثي عن أصدقائنا.\nمع حبي، كيتي' },
+      text:'حبيبتي مرمر، أنا شايفة الرمادي واصل\nلحد التلال. أنا كويسة، بس بابي مش راضي يتفتح.\nدوّري على الشرايط، ودوّري على صحابنا.\nبحبك، كيتي' },
     { kind:'talk', who:'mymelody', pose:'worried',
-      text:'أوه! أوه لا! أوه، مرحبا!\nيمين أم يسار؟ وماذا لو اخترت الطريق الخطأ؟' },
+      text:'أوه! يا لهوي! أوه، أهلًا!\nيمين ولا شمال؟ طب لو اخترت غلط؟' },
     { kind:'talk', who:'marmar', pose:'happy',
-      text:'لنختر طريقا معا.\nوإذا كان خطأ، فسنرجع ببساطة.' },
+      text:'تعالي نختار سوا.\nولو طلع غلط، هنرجع وخلاص.' },
     { kind:'talk', who:'mymelody', pose:'happy', props:[{p:'ribbon', x:400, y:150, color:'#ff4d5e'}],
       cast:[{who:'marmar', pose:'happy', x:300}, {who:'mymelody', pose:'happy', x:500, flip:true}],
-      text:'اخترنا الطريق الخطأ ورجعنا!\nوكان كل شيء بخير! هي هي!\nووجدتِ الشريطة الحمراء! مرحى!' },
+      text:'اخترنا غلط ورجعنا!\nوكل حاجة طلعت تمام! هيهي!\nوكمان لقيتي الشريطة الحمرا! هييييه!' },
   ]},
 
   w2_end: { bg:1, ground:CANDY_GROUND,
@@ -1083,53 +1083,53 @@ const SCENES = {
     { kind:'note', props:[{p:'balloon', x:380}, {p:'pan', x:690}, {p:'envelope', x:654, y:281, s:0.55, front:true}],
       cast:[{who:'marmar', x:280}, {who:'pompompurin', pose:'worried', x:480, h:100, flip:true},
             {who:'gudetama', pose:'bacon', x:690, y:286, h:46}],
-      text:'بورين قلق بسبب البودينغ.\nكوني صبورة معه.\nملاحظة: هل هذا غوديتاما؟ سلمي عليه مني.\nمع حبي، كيتي' },
+      text:'بورين قلقان على البودينج.\nخليكي صبورة معاه.\nعلى فكرة: ده جوديتاما؟ سلّميلي عليه.\nبحبك، كيتي' },
     { kind:'talk', who:'pompompurin', pose:'worried', props:[{p:'pudding', x:640}],
-      text:'خمسة عشر صديقا. وبودينغ واحد.\nحسبتها جيدا. لن يكفي.' },
+      text:'خمستاشر صاحب. وبودينج واحد.\nأنا حسبتها. مش هيكفي.' },
     { kind:'talk', who:'marmar', pose:'happy', props:[{p:'pudding', x:640}],
-      text:'خبأت كعكة القرفة للحفلة.\nهل تريد نصفها؟' },
+      text:'أنا مخبّية السينابون بتاعي للحفلة.\nتاخد نصه؟' },
     { kind:'talk', who:'pompompurin', pose:'eat', props:[{p:'pudding', x:640, ribbon:'#ff9a3c'}],
       cast:[{who:'marmar', pose:'happy', x:280}, {who:'pompompurin', pose:'eat', x:480, h:100, flip:true}],
-      text:'الحلوى أطيب مع الأصحاب!\nالبودينغ أولا. والقلق لاحقا.\nشريطتك البرتقالية جميلة على البودينغ!' },
+      text:'الأكل مع الصحاب أحلى!\nالبودينج الأول. والقلق بعدين.\nشريطتك البرتقاني حلوة أوي على البودينج!' },
   ]},
 
   w3_intro: { bg:2, ground:SKY_GROUND,
     cast:[{who:'marmar', x:300}, {who:'chococat', pose:'happy', x:500, flip:true}],
     pages: [
     { kind:'talk', who:'chococat', pose:'happy',
-      text:'شواربي ترتجف.\nهذا يعني أن هناك أخبارا!' },
+      text:'شنباتي بتتهز.\nيعني فيه أخبار!' },
     { kind:'talk', who:'chococat', pose:'worried',
-      text:'اسم كورومي موجود فعلا في قائمة الضيوف!\nفأين ذهب بالونها؟' },
+      text:'اسم كورومي موجود فعلًا في لستة المعازيم!\nأمال البالونة بتاعتها راحت فين؟' },
     { kind:'talk', who:'marmar', pose:'worried', props:[{p:'vane', x:640}],
-      text:'انظر! بالون بنفسجي منفجر على دوارة الريح.\nولا شيء مربوط بخيطه.' },
+      text:'بص! بالونة بنفسجي فرقعانة على دوّارة الهوا.\nومفيش حاجة مربوطة في الخيط.' },
   ]},
 
   w3_end: { bg:2, ground:SKY_GROUND,
     cast:[{who:'marmar', x:280}, {who:'retsuko', pose:'angry', x:500, h:100, flip:true}],
     pages: [
     { kind:'note', props:['thunder', {p:'balloon', x:390}],
-      text:'أسمع صوت الرعد.\nأظن أن أحدا يحتاج من يصغي إليه جيدا.\nمع حبي، كيتي' },
+      text:'أنا سامعة صوت رعد.\nحاسة إن فيه حد محتاج حد يسمعه كويس أوي.\nبحبك، كيتي' },
     { kind:'talk', who:'retsuko', pose:'angry', props:['thunder'],
-      text:'قلت "كل شيء بخير" طوال اليوم.\nولم يكن بخير أبدا! غرررررر!' },
+      text:'فضلت أقول "كله تمام" طول اليوم.\nومكانش تمام خالص! غرررررر!' },
     { kind:'talk', who:'marmar', pose:'happy', props:['thunder'],
-      text:'لا بأس أن تغضبي.\nهل تريدين أن تغني معنا حتى يخرج غضبك؟' },
+      text:'عادي إنك تكوني متضايقة.\nتيجي تغني معانا وتطلّعي الزعل؟' },
     { kind:'talk', who:'retsuko', pose:'cheer', props:[{p:'ribbon', x:400, y:150, color:'#3f8fff'}],
       cast:[{who:'marmar', pose:'cheer', x:280}, {who:'retsuko', pose:'cheer', x:500, h:100, flip:true}],
-      text:'لا لا لااا! صار الرعد طبولا!\nصفت السماء. انظري، أذناك ترتفعان!' },
+      text:'لا لا لاااا! الرعد بقى طبول!\nالسما صفيت. بصي، ودانك بتترفع لفوق!' },
   ]},
 
   w4_end: { bg:3, ground:NIGHT_GROUND,
     cast:[{who:'kiki', pose:'angry', x:170}, {who:'marmar', x:400}, {who:'lala', pose:'angry', x:630, flip:true}],
     pages: [
     { kind:'note', props:['moons', {p:'balloon', x:470}],
-      text:'الظلام شديد هنا في الأعلى.\nلكني رأيت نجمة تضيء من جديد الليلة.\nهل كنت أنت يا مرمر؟\nمع حبي، كيتي' },
+      text:'الدنيا ضلمة أوي هنا فوق.\nبس شفت نجمة نوّرت تاني النهارده بالليل.\nإنتِ اللي عملتي كده يا مرمر؟\nبحبك، كيتي' },
     { kind:'talk', who:'kiki', pose:'angry', props:['moons'],
-      text:'أخبري لالا أنني لست آسفا أبدا!\n…هل هي بخير؟' },
+      text:'قولي للالا إني مش آسف خالص!\n…هي كويسة؟' },
     { kind:'talk', who:'lala', pose:'angry', props:['moons'],
-      text:'أخبري كيكي أنني لست آسفة أنا أيضا!\n…هل هو بخير؟' },
+      text:'قولي لكيكي إني أنا كمان مش آسفة!\n…هو كويس؟' },
     { kind:'talk', who:['kiki','lala'], name:'كيكي ولالا', pose:'happy', props:['stars', {p:'ribbon', x:400, y:150, color:'#5a4bd1'}],
       cast:[{who:'kiki', pose:'happy', x:280, h:90}, {who:'marmar', pose:'happy', x:400, h:84}, {who:'lala', pose:'happy', x:520, h:90, flip:true}],
-      text:'آسف! آسفة! …قلناها معا! ووجدتِ الشريطة النيلية!\nسقط شهاب بنفسجي في أرض الحلوى.\nكان يشبه الظرف تماما!' },
+      text:'آسف! آسفة! …قلناها سوا! ولقيتي الشريطة النيلي!\nنجمة بنفسجي وقعت في بلد الحلويات.\nوكان شكلها زي الجواب بالظبط!' },
   ]},
 
   // ≤4 boxes, captions included
@@ -1138,93 +1138,93 @@ const SCENES = {
     props:[{p:'pan', x:480}, {p:'envelope', x:442, y:281, s:0.55, front:true}],
     pages: [
     { kind:'talk', who:'marmar',
-      text:'عدنا إلى أرض الحلوى…\nغوديتاما، هل أستطيع أن أرى وسادتك؟' },
+      text:'رجعنا بلد الحلويات…\nجوديتاما، ممكن أبص على مخدتك؟' },
     { kind:'talk', who:'gudetama', pose:'bacon',
-      text:'…لا يهم.' },
+      text:'…مش فارقة.' },
     { kind:'book', bg:['#fff0f8','#ffd6ef'], props:[{p:'envelope', x:400, y:250, s:3}],
       cast:[],
-      caption:'تحت بطانية اللحم المقدد: ظرف بنفسجي.\n"إلى كورومي."' },
+      caption:'تحت البطانية اللي على شكل لحمة: جواب بنفسجي.\n"لكورومي."' },
     { kind:'talk', who:'gudetama', pose:'sleep',
       cast:[{who:'marmar', x:320}, {who:'gudetama', pose:'sleep', x:480, y:286, h:46}],
       props:[{p:'pan', x:480, envelope:false}, {p:'envelope', x:346, y:262, s:1.2, front:true}],
-      text:'يمكنك أن تأخذيه.\nكان يزعج رأسي على أي حال.' },
+      text:'خليه معاكي.\nكان مضايق دماغي أصلًا.' },
   ]},
 
   w5_intro: { bg:GLOOM_CASTLE_BG, ground:GREY_GROUND, props:['gloom', {p:'castle', x:640}],
     cast:[{who:'marmar', x:300}, {who:'badtzmaru', pose:'angry', x:470, flip:true}],
     pages: [
     { kind:'talk', who:'marmar', pose:'happy',
-      text:'باتز مارو! هل جئت لتساعدنا؟' },
+      text:'باتز مارو! إنت جاي تساعدنا؟' },
     { kind:'talk', who:'badtzmaru', pose:'angry',
-      text:'أنا لا أساعد. أنا واقف هنا فقط.\nهمف. مهما يكن.\n…بالمناسبة، البوابة مفتوحة.' },
+      text:'أنا مش بساعد. أنا واقف هنا وخلاص.\nهمف. ولا يهمني.\n…على فكرة، البوابة مفتوحة.' },
   ]},
 
   w5_end: { bg:GLOOM_CASTLE_BG, ground:GREY_GROUND, props:['gloom'],
     cast:[{who:'marmar', x:280}, {who:'kuromi', pose:'angry', x:500, flip:true}],
     pages: [
     { kind:'note', props:['gloom', {p:'balloon', x:390}],
-      text:'أسمع أحدا في الطابق السفلي.\nيبدو أنها وحيدة.\nمرمر، كوني لطيفة معها.\nمع حبي، كيتي' },
+      text:'أنا سامعة حد في الدور اللي تحت.\nشكلها حاسة إنها لوحدها.\nمرمر، خليكي حنينة معاها.\nبحبك، كيتي' },
     { kind:'talk', who:'kuromi', pose:'angry',
-      text:'همف! أنا لم أكن أنتظرك أبدا!' },
+      text:'هممف! أنا مكنتش مستنياكي ولا حاجة!' },
     { kind:'talk', who:'kuromi', pose:'worried',
       cast:[{who:'marmar', x:280}, {who:'kuromi', pose:'worried', x:500, flip:true}],
-      text:'جهزت مكانا لكل واحد. ولم يأت أحد.\nوالآن لا أستطيع إيقاف العتمة!' },
+      text:'جهّزت مكان لكل واحد. ومحدش جه.\nودلوقتي مش عارفة أوقّف الضلمة!' },
     { kind:'talk', who:'marmar', pose:'happy',
       props:['gloom', {p:'envelope', x:306, y:262, s:1.2, front:true}],
       cast:[{who:'marmar', pose:'happy', x:280}, {who:'kuromi', pose:'worried', x:500, flip:true}],
-      text:'(ارفعي أذنيك!)\nانتظري يا كورومي! عندي شيء لك.' },
+      text:'(ودانك لفوق!)\nاستني يا كورومي! معايا حاجة عشانك.' },
   ]},
 
   finale: { pages: [
     { kind:'book', bg:['#5a4a7a','#a99cc0'], ground:GREY_GROUND,
       props:['gloom', {p:'envelope', x:446, y:350, s:1.3, front:true}],
       cast:[{who:'marmar', pose:'happy', x:390, h:110}, {who:'kuromi', pose:'worried', x:580, h:110, flip:true}],
-      caption:'"هذه لك. ضاعت في الطريق."' },
-    { kind:'note', name:'كورومي تقرأ دعوتها', bg:['#5a4a7a','#a99cc0'], ground:GREY_GROUND, props:['gloom'],
+      caption:'"دي بتاعتك. تاهت في السكة."' },
+    { kind:'note', name:'كورومي بتقرا دعوتها', bg:['#5a4a7a','#a99cc0'], ground:GREY_GROUND, props:['gloom'],
       cast:[{who:'marmar', x:300}, {who:'kuromi', x:500, flip:true}],
-      text:'عزيزتي كورومي،\nالحفلة لن تكون حفلة من دونك.\nمع حبي، هالو كيتي' },
+      text:'حبيبتي كورومي،\nالحفلة مش هتبقى حفلة من غيرك.\nبحبك، هالو كيتي' },
     { kind:'book', bg:['#a99cc0','#ffd9f0'], props:['confetti'],
       cast:[{who:'marmar', pose:'happy', x:320, h:110}, {who:'kuromi', pose:'happy', x:500, h:110, flip:true}],
-      caption:'"…أنا مدعوة؟"\n"كنت مدعوة دائما."' },
+      caption:'"…أنا معزومة؟"\n"إنتِ طول عمرك معزومة."' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['castle', {p:'ribbon', x:390, y:300, color:'#a04ce0', front:true}],
       cast:[{who:'kuromi', pose:'worried', x:320, h:110}, {who:'hellokitty', pose:'idle', x:460, h:110, flip:true}],
-      caption:'"آسفة لأني كسرته. آسفة كثيرا كثيرا."' },
+      caption:'"أنا آسفة إني بوّظته. آسفة أوي أوي أوي."' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['ribbons'],
       cast:[{who:'mymelody', pose:'happy', x:66, h:74}, {who:'pompompurin', pose:'happy', x:127, h:70},
             {who:'retsuko', pose:'happy', x:192, h:74}, {who:'lala', pose:'happy', x:251, h:66},
             {who:'kiki', pose:'happy', x:306, h:66, flip:true}, {who:'marmar', pose:'happy', x:402, h:84},
             {who:'kuromi', pose:'happy', x:509, h:82}, {who:'hellokitty', pose:'happy', x:590, h:82},
             {who:'keroppi', pose:'happy', x:660, h:62}, {who:'pochacco', pose:'happy', x:724, h:64}],
-      caption:'أحضر بوتشاكو وكيروبي الشريطتين الصفراء والخضراء.\nوكانت الأخيرة في يد كورومي.' },
+      caption:'بوتشاكو وكيروبي جابوا الشريطة الصفرا والخضرا.\nوكورومي كانت ماسكة آخر واحدة.' },
     { kind:'book', bg:['#bfe9ff','#fff0f8'], props:['rainbow','hills','balloons'],
       cast:[{who:'marmar', pose:'cheer', x:400, y:230, h:80}],
-      caption:'وعادت الألوان كلها في لحظة واحدة.' },
+      caption:'والألوان كلها رجعت مرة واحدة.' },
     { kind:'talk', who:'hellokitty', pose:'wave', bg:['#ffd9f0','#d7f0ff'], props:['rainbow'],
       cast:[{who:'marmar', pose:'happy', x:320}, {who:'hellokitty', pose:'wave', x:490, flip:true}],
-      text:'كل حفلة قوس قزح تحتاج إلى مساعد.\nوهذه السنة، كانت عندنا بطلة!' },
+      text:'كل يوم قوس قزح محتاج حد يساعد.\nوالسنة دي، كان عندنا بطلة!' },
     { kind:'book', bg:['#ffd9f0','#d7f0ff'], props:['rainbow','confetti'],
       cast:[{who:'pompompurin', pose:'cheer', x:101, h:72}, {who:'mymelody', pose:'cheer', x:178, h:76},
             {who:'kuromi', pose:'cheer', x:258, h:86}, {who:'marmar', pose:'cheer', x:400, h:120},
             {who:'hellokitty', pose:'cheer', x:542, h:86}, {who:'retsuko', pose:'cheer', x:627, h:76},
             {who:'badtzmaru', pose:'happy', x:704, h:74}],
-      caption:'تحيا سوبر مرمر! تحيا! تحيا!' },
+      caption:'هييييه! برافو يا سوبر مرمر! هييييه!' },
   ]},
 
   // Kuromi's diary pages (one hidden in each world). overlay: drawn over the
   // paused level, which carries on exactly where it was afterwards.
   diary_1: { overlay:true, pages: [{ kind:'diary', name:'الشكوى رقم 1',
-    text:'الكل وصله بالون الحفلة. الكل!\nراقبت نافذتي طوال اليوم. لا شيء.\nحسنا. لم أكن أريد الذهاب أصلا.\n(كنت قد اخترت ثيابي.)' }]},
+    text:'الكل جاله بالونة الحفلة. الكل!\nفضلت باصة من الشباك طول اليوم. ولا حاجة.\nماشي. أنا أصلًا مكنتش عايزة أروح.\n(كنت مختارة لبسي خلاص.)' }]},
   diary_2: { overlay:true, pages: [{ kind:'diary', name:'الشكوى رقم 2',
-    text:'شددت العقدة ليلاحظوني رغما عنهم.\nفسقط قوس قزح كله.\nلم أقصد هذا الجزء أبدا!\nلا تخبروا أحدا.' }]},
+    text:'شدّيت الفيونكة عشان لازم ياخدوا بالهم مني.\nقوس قزح كله وقع.\nأنا مكنتش قاصدة الحتة دي خالص!\nمتقولوش لحد.' }]},
   diary_3: { overlay:true, pages: [{ kind:'diary', name:'الشكوى رقم 3',
-    text:'تلك الجروة الجديدة المنفوشة تصلح كل شيء.\nحتى إنها تقاسمت كعكتها مع بورين.\nلا أحد لطيف إلى هذا الحد. أمر مريب.' }]},
+    text:'الجروة المنفوشة الجديدة دي بتصلّح كل حاجة.\nدي حتى قسمت السينابون بتاعها مع بورين.\nمحدش طيب للدرجة دي. أنا شاكّة فيها.' }]},
   diary_4: { overlay:true, pages: [{ kind:'diary', name:'الشكوى رقم 4',
-    text:'سأقيم حفلتي الخاصة في القلعة.\nفيها كعكة بنفسجية. إنها أفضل حفلة.\nالضيوف حتى الآن: أنا.' }]},
+    text:'أنا هعمل حفلة بتاعتي أنا في القلعة.\nفيها تورتة بنفسجي. أحلى حفلة في الدنيا.\nالمعازيم لحد دلوقتي: أنا.' }]},
   diary_5: { overlay:true, pages: [{ kind:'diary', name:'الشكوى رقم 5',
-    text:'قبعة الحفلة تحك رأسي.\nالكعكة كبيرة جدا عليّ وحدي.\nأظن أنني أخطأت.\nولا أعرف كيف أصلح ذلك.' }]},
+    text:'طرطور الحفلة بياكلني.\nالتورتة كبيرة أوي عليّا لوحدي.\nحاسة إني غلطت.\nومش عارفة أصلّحها إزاي.' }]},
   // bonus page after the finale when all five were found
-  diary_bonus: { bg:['#ffe3f5','#e8dcff'], props:['confetti'], pages: [{ kind:'diary', name:'هذه ليست شكوى', bonus:true,
-    text:'ذهبت إلى حفلة. كانت لا بأس بها.\n(كان أجمل يوم في حياتي.)\nملاحظة: مرمر يمكنها البقاء.' }]},
+  diary_bonus: { bg:['#ffe3f5','#e8dcff'], props:['confetti'], pages: [{ kind:'diary', name:'دي مش شكوى', bonus:true,
+    text:'رحت حفلة. كانت… يعني ماشي.\n(كان أحلى يوم في حياتي كلها.)\nملحوظة: مرمر ممكن تفضل معانا.' }]},
 };
 
 // ============================================================
@@ -2442,37 +2442,37 @@ function roundRect(x,y,w,h,r){
 
 // Every fixed line on the menu screens: [text, fontPx]. The smoke test checks
 // these (≤12 words, fits the canvas, gentle words only).
-// All Arabic, drawn right-to-left; Marmar (the player) is addressed in the feminine.
-// {name} in the ribbon lines is WORLDS[i].ribbon.name (a feminine colour adjective).
+// All Egyptian Arabic, drawn right-to-left; Marmar (the player) is addressed in the feminine.
+// {name} in the ribbon lines is WORLDS[i].ribbon.name (the colour word after الشريطة).
 const UI_TEXT = {
   title:        ['سوبر مرمر', 52],
   subtitle:     ['إنقاذ قوس قزح', 30],
-  tagline:      ['ارفعي أذنيك يا مرمر! قوس قزح يحتاجك.', 22],
-  startLine1:   ['أعيدي الألوان إلى وادي قوس قزح', 16],
-  startLine2:   ['استخدمي الأزرار أو لوحة المفاتيح للتحرك والقفز', 16],
-  startPrompt:  ['◀  اضغطي زر القفز أو ENTER لنبدأ', 26],
-  resultsTitle: ['عاد الفرح إلى هذا العالم! 🌟', 46],
-  almostTitle:  ['اقتربنا كثيرا!', 46],
-  nextPrompt:   ['◀  اضغطي زر القفز للعالم التالي!', 24],
-  finalePrompt: ['◀  اضغطي زر القفز لنرى النهاية!', 24],
-  ribbonFound:  ['وجدتِ الشريطة {name}!', 24],
+  tagline:      ['ودانك لفوق يا مرمر! قوس قزح محتاجك.', 22],
+  startLine1:   ['رجّعي الألوان لوادي قوس قزح', 16],
+  startLine2:   ['اتحركي ونطّي بالزراير أو بالكيبورد', 16],
+  startPrompt:  ['◀  دوسي زرار النط أو ENTER ويلا نلعب', 26],
+  resultsTitle: ['العالم ده رجع فرحان! 🌟', 46],
+  almostTitle:  ['خلاص، قرّبنا أوي!', 46],
+  nextPrompt:   ['◀  دوسي زرار النط للعالم اللي بعده!', 24],
+  finalePrompt: ['◀  دوسي زرار النط ونشوف النهاية!', 24],
+  ribbonFound:  ['لقيتي الشريطة {name}!', 24],
   winTitle:     ['سوبر مرمر! 🎉', 50],
-  winSubtitle:  ['قوس قزح مربوط من جديد! 🌈', 26],
-  againPrompt:  ['◀  اضغطي زر القفز أو ENTER لنلعب من جديد', 22],
-  gudetama:     ['"…هل انتهى الأمر؟ أريد أن أعود للنوم."', 20],
-  loading:      ['جار التحميل…', 22],
+  winSubtitle:  ['قوس قزح اتربط تاني! 🌈', 26],
+  againPrompt:  ['◀  دوسي زرار النط أو ENTER ونلعب تاني', 22],
+  gudetama:     ['"…هو خلص؟ ممكن أرجع أنام بقى؟"', 20],
+  loading:      ['استني ثانية…', 22],
   ribbonGet:    ['الشريطة {name}!', 24],
-  flutterTip:   ['أذناي صارتا أخف! اضغطي زر القفز مطولا لترفرفي!', 22],
-  diaryTotal:   ['صفحات اليوميات: {n}/{total}', 22],
-  diaryHeader:  ['يوميات كورومي السرية', 18],
-  panMeh:       ['…لا يهم.', 15],
-  panNap:       ['خمس دقائق أخرى.', 15],
-  napLine:      ['Zzz… قيلولة مع غوديتاما', 32],
-  score:        ['النقاط {n}', 18],
-  resultsScore: ['النقاط: {score}    النجوم: {stars}', 22],
-  winScore:     ['النتيجة النهائية: {score}   النجوم: {stars}', 22],
-  skip:         ['تخطي ◀◀', 20],
-  noteFrom:     ['رسالة بالون من كيتي', 20],
+  flutterTip:   ['وداني بقت أخف! فضلي دايسة على النط عشان ترفرفي!', 22],
+  diaryTotal:   ['صفحات المذكرات: {n}/{total}', 22],
+  diaryHeader:  ['مذكرات كورومي السرية', 18],
+  panMeh:       ['…مش فارقة.', 15],
+  panNap:       ['خمس دقايق كمان.', 15],
+  napLine:      ['Zzz… تعسيلة مع جوديتاما', 32],
+  score:        ['النقط {n}', 18],
+  resultsScore: ['النقط: {score}    النجوم: {stars}', 22],
+  winScore:     ['مجموع النقط: {score}   النجوم: {stars}', 22],
+  skip:         ['عدّي ◀◀', 20],
+  noteFrom:     ['جواب بالونة من كيتي', 20],
 };
 function uiFont(key, weight) { return (weight || 'bold') + ' ' + UI_TEXT[key][1] + 'px ' + FONT; }
 function uiText(key, x, y, weight) { ctx.font = uiFont(key, weight); ctx.fillText(UI_TEXT[key][0], x, y); }
