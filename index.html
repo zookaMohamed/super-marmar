@@ -2643,12 +2643,12 @@ function drawWin() {
   // lounging Gudetama + his line, centred together as one group
   const gy = VIEW_H - 34, gh = 40;
   const sw = charWidth('gudetama', 'sleep', gh) - 8;      // tucks a little under the pill
-  ctx.font = uiFont('gudetama', 'italic bold');
+  ctx.font = uiFont('gudetama', 'bold');
   const pw = ctx.measureText(UI_TEXT.gudetama[0]).width + 36;
   const pcx = VIEW_W/2 + sw/2;
   drawCharacter('gudetama', 'sleep', pcx - pw/2 - sw/2 + 4, gy + 19, gh);
-  textPill(UI_TEXT.gudetama[0], uiFont('gudetama', 'italic bold'), pcx, gy, 18, 40);
-  ctx.fillStyle = '#7a6a80'; uiText('gudetama', pcx, gy, 'italic bold');
+  textPill(UI_TEXT.gudetama[0], uiFont('gudetama', 'bold'), pcx, gy, 18, 40);
+  ctx.fillStyle = '#7a6a80'; uiText('gudetama', pcx, gy, 'bold');
   ctx.textAlign = 'left';
 }
 
@@ -2924,7 +2924,7 @@ function drawDiaryPage(sc, page) {
   }
   // header + title
   ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#9a6ac0'; ctx.font = 'italic ' + uiFont('diaryHeader');
+  ctx.fillStyle = '#9a6ac0'; ctx.font = uiFont('diaryHeader');
   ctx.fillText(UI_TEXT.diaryHeader[0], textR, b.y + 40);
   ctx.fillStyle = page.bonus ? '#d0307a' : '#6a2a8a'; ctx.font = sceneFont(30);
   ctx.fillText(page.name, textR, b.y + 84);
