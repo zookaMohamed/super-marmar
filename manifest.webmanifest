@@ -1,8 +1,10 @@
 {
   "id": "./",
-  "name": "Super Marmar: Rainbow Rescue",
-  "short_name": "Marmar",
-  "description": "A rainbow platform adventure starring Marmar.",
+  "name": "سوبر مرمر: إنقاذ قوس قزح",
+  "short_name": "مرمر",
+  "description": "مغامرة قفز ملونة بطلتها مرمر.",
+  "lang": "ar",
+  "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

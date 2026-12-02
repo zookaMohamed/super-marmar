@@ -465,6 +465,10 @@ section('on-screen text');
   const { SCENES, SCENE_LAYOUT, CHARS, WORLDS, UI_TEXT, VIEW_W } = t.game;
   const words = (s) => s.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length;
   const BANNED = /\b(bad|naughty|evil|stupid|dumb|hate)\b/i;
+  // Arabic: \b doesn't work for Arabic letters, so match the stems with optional
+  // ال / و / ف prefixes and endings, as whole words (between spaces/punctuation).
+  // (No stem is part of a name: باتز مارو, ماي ميلودي... don't match.)
+  const AR_BANNED = /(^|[^\u0621-\u064A])(و|ف)?(ال)?(سيئ|سيئة|سيء|سيئون|شرير|شريرة|أشرار|غبي|غبية|أغبياء|أكره|نكره|يكره|تكره|كريه|كريهة|أحمق|حمقاء|تافه|تافهة|قبيح|قبيحة|مشاغب|مشاغبة)(ون|ين|ات)?(?![\u0621-\u064A])/;
   const STORYBOOKS = ['opening', 'finale'];   // only these may exceed 4 boxes (picture pages)
   let lines = 0;
   const checkLine = (where, ln, size, width) => {
@@ -472,7 +476,7 @@ section('on-screen text');
     const n = words(ln), w = approxWidth(ln, size);
     check(n <= 12, `${where}: ${n} words: "${ln}"`);
     check(w <= width, `${where}: ${w.toFixed(0)}px > ${width}px: "${ln}"`);
-    check(!BANNED.test(ln), `${where}: unkind word: "${ln}"`);
+    check(!BANNED.test(ln) && !AR_BANNED.test(ln), `${where}: unkind word: "${ln}"`);
   };
   for (const [id, sc] of Object.entries(SCENES)) {
     const talk = sc.pages.filter(p => p.kind !== 'book').length;
@@ -497,7 +501,10 @@ section('on-screen text');
     });
   }
   for (const [id, sc] of Object.entries(SCENES)) sc.pages.forEach((p, i) => { if (p.name) checkLine(`${id}[${i}].name`, p.name, 30, 560); });
+  check(AR_BANNED.test('هذا سيئ!') && AR_BANNED.test('أنت غبية') && AR_BANNED.test('والشرير هنا') && !AR_BANNED.test('باتز مارو وماي ميلودي'),
+    'Arabic unkind-word check works (and leaves names alone)');
   WORLDS.forEach((w, i) => {
+    checkLine(`WORLDS[${i}].title`, w.title, 40, VIEW_W - 80);
     checkLine(`WORLDS[${i}].banner`, w.banner + ' 💖', 22, VIEW_W - 80);
     checkLine(`WORLDS[${i}].cheer`, w.cheer, 22, VIEW_W - 40);
     if (w.ribbon) checkLine(`WORLDS[${i}].ribbon`, UI_TEXT.ribbonFound[0].replace('{name}', w.ribbon.name), 24, VIEW_W - 160);
@@ -1233,17 +1240,17 @@ section('ribbon pickup → bloom → results say "found"');
   t0.teleportToGoal(); t0.frame();
   check(t0.game.level.ribbon.got && t0.game.level.ribbon.viaGoal && t0.game.worldColour === 1, 'goal backstop collects a missed ribbon (full colour)');
   t0.key('Escape'); t0.frame(3);
-  check(t0.label() === 'levelcomplete:0' && t0.texts().includes('Red Ribbon found!'), 'results then say it was found');
+  check(t0.label() === 'levelcomplete:0' && t0.texts().includes('وجدتِ الشريطة الحمراء!'), 'results then say it was found');
   // any height in its column catches it (even far above the screen top)
   centreOn(p, r.x, -60); p.vy = 0; p.invuln = 60;
   t.frame();
   check(r.got && !r.viaGoal && g.progress.ribbons[0] === true, 'ribbon collected (even high above it)');
-  check(g.level.fx.some(f => f.kind === 'bloom') && g.level.fx.some(f => f.kind === 'text' && f.text === 'Red Ribbon!'), 'bloom ring + "Red Ribbon!" popup');
+  check(g.level.fx.some(f => f.kind === 'bloom') && g.level.fx.some(f => f.kind === 'text' && f.text === 'الشريطة الحمراء!'), 'bloom ring + "الشريطة الحمراء!" (Red Ribbon!) popup');
   t.frame(g.BLOOM_FRAMES + 5);
   check(g.worldColour === 1, 'world blooms to full colour (got ' + g.worldColour + ')');
   t.teleportToGoal(); t.frame(); t.key('Escape'); t.frame(3);
   check(t.label() === 'levelcomplete:0', 'results');
-  check(t.texts().includes('Red Ribbon found!'), 'results screen says "Red Ribbon found!"');
+  check(t.texts().includes('وجدتِ الشريطة الحمراء!'), 'results screen says "وجدتِ الشريطة الحمراء!" (Red Ribbon found!)');
 }
 
 section('grey to colour');
@@ -1277,7 +1284,7 @@ section('grey to colour');
   check(!!skyTop && skyTop[2] === expectTint('#bfe9ff', 0.85) && !!skyBot && skyBot[2] === expectTint('#eafaff', 0.85), 'sky blends between its 85%-grey top and bottom colours');
   // Marmar, the friend and the HUD stay in full colour
   const iMarmar = t.calls.findIndex(c => c[0] === 'drawImage' && /marmar_/.test(c[1]));
-  check(iMarmar > 0 && t.texts().some(x => /^Score /.test(x)), 'Marmar (painted art) and the HUD drawn');
+  check(iMarmar > 0 && t.texts().some(x => /^النقاط /.test(x)), 'Marmar (painted art) and the HUD drawn');
   check(f.includes('#ff5fa6') && !f.includes(expectTint('#ff5fa6', 0.85)), 'HUD hearts keep their full pink');
   // a Gloomie on screen: its palette is grey-tinted
   const e = g.level.enemies[0]; g.player.x = e.x - 200; g.player.invuln = 999; t.calls.length = 0; t.frame(); f = fills();
@@ -1333,7 +1340,7 @@ section('diary page: popup pauses the level, resumes exactly');
   check(t.label() === 'scene:diary_2', 'mashing Jump does not skip the page');
   t.frame(framesFor(g.LOCK_SCENE_MS) + 60);
   t.calls.length = 0; t.frame();
-  check(t.texts().includes('Grievance No. 2') && t.texts().includes("Kuromi's secret diary"), 'page shows "Grievance No. 2" in the diary style');
+  check(t.texts().includes('الشكوى رقم 2') && t.texts().includes('يوميات كورومي السرية'), 'page shows "الشكوى رقم 2" (Grievance No. 2) in the diary style');
   check(snap() === before, 'nothing moved while the page was open');
   t.key('Space'); t.key('Space');
   check(t.label() === 'playing:1', 'two presses: finish typing, close → playing (got ' + t.label() + ')');
@@ -1367,10 +1374,12 @@ section('HUD: diary count + ribbon slot, clear of the level name');
   check(g4.hudLayout().ribbonX === null, 'castle: no ribbon slot');
   const lv = g.LEVELS;
   lv.forEach((L, i) => {
-    const nameW = approxWidth(L.name, 16) + 24, pillLeft = 800 - nameW - 10;
-    // hudLayout with score 99999 and 5 pages: 168 + w('Score 99999') + 22 + 14 + w('x5') + 10 (+52)
-    const right = 168 + approxWidth('Score 99999', 18) + 22 + 14 + approxWidth('x5', 18) + 10 + (g.WORLDS[i].ribbon ? 52 : 0);
-    check(right + 8 <= pillLeft, `HUD (right ${right.toFixed(0)}) clear of "${L.name}" pill (${pillLeft.toFixed(0)})`);
+    const title = g.WORLDS[i].title;   // the name shown in the pill (LEVELS[i].name is the English id)
+    const nameW = approxWidth(title, 16) + 24, pillLeft = 800 - nameW - 10;
+    // hudLayout with score 99999 and 5 pages: 168 + w('النقاط 99999') + 22 + 14 + w('x5') + 10 (+52)
+    const score = g.UI_TEXT.score[0].replace('{n}', 99999);
+    const right = 168 + approxWidth(score, 18) + 22 + 14 + approxWidth('x5', 18) + 10 + (g.WORLDS[i].ribbon ? 52 : 0);
+    check(right + 8 <= pillLeft, `HUD (right ${right.toFixed(0)}) clear of "${title}" pill (${pillLeft.toFixed(0)})`);
   });
 }
 
@@ -1390,7 +1399,7 @@ section('win screen: diary totals + bonus page at 5/5');
     } else if (s === 'levelcomplete') { t.frame(framesFor(t.game.LOCK_SCREEN_MS)); t.key('Enter'); t.frame(); }
   }
   t.calls.length = 0; t.frame();
-  check(t.game.state === 'win' && t.texts().includes('Diary pages: 2/5'), 'win screen: "Diary pages: 2/5" (got ' + t.texts().filter(s => /Diary/.test(s)).join(',') + ')');
+  check(t.game.state === 'win' && t.texts().includes('صفحات اليوميات: 2/5'), 'win screen: "صفحات اليوميات: 2/5" (Diary pages: 2/5) (got ' + t.texts().filter(s => /اليوميات/.test(s)).join(',') + ')');
   // all five → the "NOT a grievance" bonus page after the finale, then the win screen
   const b = boot();
   b.frame(); b.key('Enter'); b.frame();
@@ -1407,9 +1416,9 @@ section('win screen: diary totals + bonus page at 5/5');
     } else if (s === 'levelcomplete') { b.frame(framesFor(b.game.LOCK_SCREEN_MS)); b.key('Enter'); b.frame(); }
   }
   check(seen.slice(-2).join() === 'scene:finale,scene:diary_bonus', 'finale → bonus diary page (got ' + seen.slice(-3).join(' → ') + ')');
-  check(b.game.SCENES.diary_bonus.pages[0].name === 'NOT a grievance', 'bonus page is the "NOT a grievance" page');
+  check(b.game.SCENES.diary_bonus.pages[0].name === 'هذه ليست شكوى', 'bonus page is the "هذه ليست شكوى" (NOT a grievance) page');
   b.calls.length = 0; b.frame();
-  check(b.texts().some(s => s.startsWith('Diary pages: 5/5')), 'win screen: "Diary pages: 5/5"');
+  check(b.texts().some(s => s.startsWith('صفحات اليوميات: 5/5')), 'win screen: "صفحات اليوميات: 5/5" (Diary pages: 5/5)');
   // playing again resets the count
   b.frame(framesFor(b.game.LOCK_SCREEN_MS)); b.key('Enter'); b.frame();
   check(b.label() === 'playing:0' && b.game.diaryCount() === 0, 'play again: diary pages reset');
@@ -1505,14 +1514,14 @@ section('hurt + nap + Gudetama pans');
   check(pan.active && pan.bubble > 0, 'touching the pan wakes Gudetama (bubble shown)');
   check(Math.abs(p.checkpoint.x + p.w / 2 - pan.x) < 1 && p.checkpoint.pan === 0, 'pan sets the checkpoint');
   t.calls.length = 0; t.frame();
-  check(t.texts().includes('…meh.'), 'Gudetama says "…meh."');
+  check(t.texts().includes('…لا يهم.'), 'Gudetama says "…لا يهم." (…meh.)');
   t.frame(g.PAN_BUBBLE_FRAMES);
   check(pan.bubble === 0, 'bubble goes after ~1.5s');
   // the second pan says the other line
   const pan2 = g.level.pans[1];
   p.x = pan2.x - p.w / 2; p.y = pan2.y - p.h; p.vy = 0; t.frame(2);
   t.calls.length = 0; t.frame();
-  check(pan2.active && !pan.active && t.texts().includes('Five more minutes.'), 'second pan: "Five more minutes."');
+  check(pan2.active && !pan.active && t.texts().includes('خمس دقائق أخرى.'), 'second pan: "خمس دقائق أخرى." (Five more minutes.)');
   check(Math.abs(p.checkpoint.x + p.w / 2 - pan2.x) < 1, 'checkpoint moves to the second pan');
   // a pan behind Marmar's progress never moves the checkpoint back
   const far = { x: pan2.x + 400, y: pan2.y - p.h - 4 };
@@ -1526,7 +1535,7 @@ section('hurt + nap + Gudetama pans');
   t.frame();
   check(t.game.state === 'nap', 'last heart → nap');
   t.calls.length = 0; t.frame();
-  check(t.texts().includes('Zzz… a nap with Gudetama'), 'nap screen: "Zzz… a nap with Gudetama"');
+  check(t.texts().includes('Zzz… قيلولة مع غوديتاما'), 'nap screen: "Zzz… قيلولة مع غوديتاما" (a nap with Gudetama)');
   for (let i = 0; i < 10; i++) { t.key('Space'); t.pressJumpButton(); }
   check(t.game.state === 'nap', 'presses do not skip the nap');
   t.frame(g.NAP_FRAMES);
@@ -1815,7 +1824,7 @@ section('fixed 60 Hz timestep at any refresh rate');
     const n = Math.round(hz * seconds);
     for (let i = 0; i < n; i++) {
       t.calls.length = 0; t.frame(1, 1000 / hz);
-      if (t.texts().some(x => /^Score /.test(x))) draws++;
+      if (t.texts().some(x => /^النقاط /.test(x))) draws++;
     }
     t.hold('ArrowRight', false);
     return { dx: p.x - x0, steps: g.stepCount - s0, draws, t, g, p };
@@ -1910,7 +1919,8 @@ section('home-screen app: manifest, icons, meta tags');
   const mfPath = join(root, 'manifest.webmanifest');
   check(existsSync(mfPath), 'manifest.webmanifest exists');
   const mf = existsSync(mfPath) ? JSON.parse(readFileSync(mfPath, 'utf8')) : {};
-  check(mf.short_name === 'Marmar' && /Marmar/.test(mf.name || ''), 'manifest names the game (short_name Marmar)');
+  check(mf.short_name === 'مرمر' && /مرمر/.test(mf.name || ''), 'manifest names the game (short_name مرمر)');
+  check(mf.lang === 'ar' && mf.dir === 'rtl', 'manifest is Arabic, right-to-left');
   check(mf.display === 'fullscreen' || mf.display === 'standalone', 'manifest display is fullscreen/standalone');
   check(mf.orientation === 'landscape', 'manifest asks for landscape');
   check(typeof mf.id === 'string' && isRelative(mf.id), 'manifest has a relative id');
